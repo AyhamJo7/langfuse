@@ -57,6 +57,7 @@ pub enum Provider {
     #[serde(rename = "google_ai_studio")]
     GoogleAiStudio,
     Vertex,
+    Fireworks,
 }
 
 impl Provider {
@@ -72,18 +73,21 @@ impl Provider {
             Self::Vercel => "vercel",
             Self::GoogleAiStudio => "google_ai_studio",
             Self::Vertex => "vertex",
+            Self::Fireworks => "fireworks",
         }
     }
 
-    /// Vercel serves every API format. `OpenRouter` and Azure serve every format
-    /// but Decisions, each under its own path, and Bedrock neither Decisions nor
+    /// Vercel serves every API format. `OpenRouter`, Azure and Fireworks serve every
+    /// format but Decisions, each under its own path, and Bedrock neither Decisions nor
     /// Embeddings. xAI serves only the `OpenAI` Responses and Chat Completions formats,
     /// Google AI Studio only Chat Completions and Embeddings, and Vertex AI only its
     /// OpenAI-compatible Chat Completions endpoint.
     pub(crate) fn supports(self, api_format: ApiFormat) -> bool {
         match self {
             Self::OpenAi | Self::Anthropic => api_format.provider() == self,
-            Self::OpenRouter | Self::Azure => api_format != ApiFormat::OpenAiDecisions,
+            Self::OpenRouter | Self::Azure | Self::Fireworks => {
+                api_format != ApiFormat::OpenAiDecisions
+            }
             Self::Xai => matches!(
                 api_format,
                 ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions
@@ -105,13 +109,16 @@ impl Provider {
     /// Azure takes a Bearer key/token on `OpenAI` formats and either `x-api-key`
     /// (API key) or `Bearer` (Microsoft Entra ID) on Anthropic Messages.
     /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
-    /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
-    /// and Vertex AI a Google OAuth access token.
+    /// `OpenRouter`, Vercel and Fireworks take a Bearer key on every format, including
+    /// Anthropic Messages, and Vertex AI a Google OAuth access token.
     fn accepts(self, api_format: ApiFormat, credential: ProviderCredential<'_>) -> bool {
         if matches!(credential, ProviderCredential::AwsSigV4(_)) {
             return self == Self::Bedrock;
         }
-        if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
+        if matches!(
+            self,
+            Self::OpenRouter | Self::Vercel | Self::Vertex | Self::Fireworks
+        ) {
             return matches!(credential, ProviderCredential::Bearer(_));
         }
         if self == Self::Azure && matches!(credential, ProviderCredential::Bearer(_)) {
@@ -129,8 +136,8 @@ impl Provider {
     // the customer's resource, which Web validated on save; the transport's
     // outbound policy still decides whether the destination is reachable. Azure
     // serves each format family under its own path. Bedrock and Vertex AI only
-    // ever target their regional endpoints, and xAI, Vercel and Google AI Studio
-    // their single hosted API.
+    // ever target their regional endpoints, and xAI, Vercel, Google AI Studio and
+    // Fireworks their single hosted API.
     pub(crate) fn allows_base_url(self, api_format: ApiFormat, base_url: &str) -> bool {
         match self {
             Self::OpenAi | Self::Anthropic | Self::OpenRouter => valid_custom_base_url(base_url),
@@ -149,6 +156,7 @@ impl Provider {
             Self::Vercel => base_url == VERCEL_BASE_URL,
             Self::GoogleAiStudio => base_url == GOOGLE_AI_STUDIO_BASE_URL,
             Self::Vertex => vertex::allows_openai_compatible_base_url(base_url),
+            Self::Fireworks => base_url == FIREWORKS_BASE_URL,
         }
     }
 
@@ -162,6 +170,7 @@ impl Provider {
             Self::Xai => XAI_BASE_URL,
             Self::Vercel => VERCEL_BASE_URL,
             Self::GoogleAiStudio => GOOGLE_AI_STUDIO_BASE_URL,
+            Self::Fireworks => FIREWORKS_BASE_URL,
             Self::Azure => return true,
             Self::Bedrock | Self::Vertex => return false,
         };
@@ -338,6 +347,7 @@ const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const XAI_BASE_URL: &str = "https://api.x.ai/v1";
 const VERCEL_BASE_URL: &str = "https://ai-gateway.vercel.sh/v1";
 const GOOGLE_AI_STUDIO_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 const AZURE_OPENAI_PATH: &str = "/openai/v1";
 const AZURE_ANTHROPIC_PATH: &str = "/anthropic/v1";
 

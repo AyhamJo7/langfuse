@@ -11,6 +11,7 @@ const PROVIDER_CREDENTIAL_HINTS = {
   AZURE: "Resource name and API key or Entra ID",
   OPENROUTER: "API key from openrouter.ai",
   VERCEL: "API key from vercel.com",
+  FIREWORKS: "API key from app.fireworks.ai",
 } satisfies Record<GatewayProvider, string>;
 
 export const GATEWAY_PROVIDER_OPTIONS = (

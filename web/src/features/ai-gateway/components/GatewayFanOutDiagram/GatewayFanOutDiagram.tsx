@@ -31,6 +31,7 @@ const MORE_PROVIDERS: GatewayProvider[] = [
   "XAI",
   "VERCEL",
   "VERTEX",
+  "FIREWORKS",
 ];
 const COMPACT_PILL_PROVIDERS: GatewayProvider[] = PILL_PROVIDERS.slice(0, 2);
 const COMPACT_MORE_PROVIDERS: GatewayProvider[] = [
