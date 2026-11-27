@@ -87,8 +87,8 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  // Splices a second compile of the trace query into the legacy observation
-  // query; both compiles bind under the same default param names.
+  // Splices a second compile of the trace query, prefix `sti_`, into the
+  // legacy observation query.
   it("getSessionTracesFromEvents filter=observation", async () => {
     await getSessionTracesFromEvents({
       projectId: "golden-project",
