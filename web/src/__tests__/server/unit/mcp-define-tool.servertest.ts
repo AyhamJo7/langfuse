@@ -7,7 +7,7 @@ import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { defineTool } from "../../../features/mcp/core/define-tool";
-import type { ServerContext } from "../../../features/mcp/types";
+import type { AuthorizedServerContext } from "../../../features/mcp/types";
 
 describe("defineTool", () => {
   it("publishes and validates both ISO timestamp precisions without a union", async () => {
@@ -91,7 +91,7 @@ describe("defineTool", () => {
       inputSchema: schema,
       handler,
     });
-    const context: ServerContext = {
+    const context: AuthorizedServerContext = {
       projectId: "project-id",
       orgId: "org-id",
       apiKeyId: "api-key-id",

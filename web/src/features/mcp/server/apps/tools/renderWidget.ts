@@ -41,7 +41,7 @@ import {
   convertSelectedEnvironmentsToFilter,
   isEnvironmentVisibleByDefault,
 } from "@/src/utils/environmentFilter";
-import type { ServerContext } from "../../../types";
+import type { AuthorizedServerContext } from "../../../types";
 import {
   RENDER_WIDGET_TOOL_NAME,
   type WidgetDefinition,
@@ -170,7 +170,10 @@ const metricLabel = (m: WidgetDefinition["metrics"][number]) =>
     ? "Count"
     : `${aggregationLabel(m.agg)} ${startCase(m.measure).toLowerCase()}`;
 
-const loadSavedWidget = async (widgetId: string, context: ServerContext) => {
+const loadSavedWidget = async (
+  widgetId: string,
+  context: AuthorizedServerContext,
+) => {
   const widget = await DashboardService.getWidget(widgetId, context.projectId);
   if (!widget) {
     throw new LangfuseNotFoundError(`Dashboard widget ${widgetId} not found`);
@@ -245,7 +248,7 @@ const windowLabel = (params: {
  */
 const resolveTimeWindow = (
   input: Pick<RenderWidgetInput, "timeRange" | "fromTimestamp" | "toTimestamp">,
-  context: ServerContext,
+  context: AuthorizedServerContext,
 ): TimeWindow => {
   const custom =
     input.fromTimestamp && input.toTimestamp
