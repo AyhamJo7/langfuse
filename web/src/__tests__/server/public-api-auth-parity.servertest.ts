@@ -367,7 +367,8 @@ function walkRoutes(): string[] {
 // divergences lists cells whose status differs from the main baseline the
 // snapshot records; `legacy`/`enforce` give that mode's actual status.
 const divergences: Record<string, { legacy?: number; enforce?: number }> = {
-  "GET projects/index | org/basic": { enforce: 200 },
+  // authenticates directly, so legacy also serves an organization key.
+  "GET projects/index | org/basic": { legacy: 200, enforce: 200 },
   // ingestion had no tier gate on main (org key -> 401); shadowAuth adds one -> 403.
   "POST ingestion | org/basic": { legacy: 403, enforce: 400 },
 };
