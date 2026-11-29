@@ -17,16 +17,17 @@ import type {
   ToolAnnotations,
   ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
-import type { ApiAction } from "@/src/features/public-api/server/enforceAuth";
-import type { AuthorizedServerContext } from "../types";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import type { AuthorizedServerContext, ServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
  * Tool handler function type
  */
-export type ToolHandler<TInput> = (
+export type ToolHandler<TInput, TContext = AuthorizedServerContext> = (
   input: TInput,
-  context: AuthorizedServerContext,
+  context: TContext,
   /** The SDK's context of the tools/call request; absent in direct calls. */
   mcpRequest?: McpRequestContext,
 ) => Promise<unknown>;
@@ -45,7 +46,12 @@ type ToolAccessAudit<TInput> = Omit<AccessAuditMeta, "idKey"> & {
 /**
  * Tool definition options
  */
-export interface DefineToolOptions<TInput, TName extends string = string> {
+export interface DefineToolOptions<
+  TInput,
+  TName extends string = string,
+  TAction extends McpToolAction = ProjectAction,
+  TContext = AuthorizedServerContext,
+> {
   /** Tool name (must be unique across all tools) */
   name: TName;
 
@@ -59,10 +65,10 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   inputSchema: z.ZodType<TInput>;
 
   /** Handler function that executes the tool logic */
-  handler: ToolHandler<TInput>;
+  handler: ToolHandler<TInput, TContext>;
 
   /** Action the caller must hold to run this tool. */
-  action: ApiAction;
+  action: TAction;
 
   /**
    * MCP tool annotations (a display title and behavior hints such as
@@ -97,10 +103,13 @@ interface DefineAuditedToolOptions<
 /**
  * MCP Tool definition
  */
-export interface ToolDefinition<TName extends string = string> {
+export interface ToolDefinition<
+  TName extends string = string,
+  TAction extends McpToolAction = McpToolAction,
+> {
   name: TName;
   description: string;
-  action: ApiAction;
+  action: TAction;
   inputSchema: Tool["inputSchema"];
   annotations?: ToolAnnotations;
   _meta?: ReturnType<typeof toMcpAppToolMeta>;
@@ -159,13 +168,30 @@ function hasJsonSchemaUnion(value: unknown): boolean {
  */
 export function defineTool<TInput, const TName extends string>(
   options: DefineAuditedToolOptions<TInput, TName>,
-): [ToolDefinition<TName>, ToolHandler<TInput>];
+): [ToolDefinition<TName, ProjectAction>, ToolHandler<TInput>];
+export function defineTool<TInput, const TName extends string>(
+  options: DefineToolOptions<
+    TInput,
+    TName,
+    typeof __dangerouslySkipAuthz,
+    ServerContext
+  >,
+): [
+  ToolDefinition<TName, typeof __dangerouslySkipAuthz>,
+  ToolHandler<TInput, ServerContext>,
+];
 export function defineTool<TInput, const TName extends string>(
   options: DefineToolOptions<TInput, TName>,
-): [ToolDefinition<TName>, ToolHandler<TInput>];
+): [ToolDefinition<TName, ProjectAction>, ToolHandler<TInput>];
 export function defineTool<TInput, const TName extends string>(
   options:
     | DefineAuditedToolOptions<TInput, TName>
+    | DefineToolOptions<
+        TInput,
+        TName,
+        typeof __dangerouslySkipAuthz,
+        ServerContext
+      >
     | DefineToolOptions<TInput, TName>,
 ): [ToolDefinition<TName>, ToolHandler<TInput>] {
   const {
@@ -238,3 +264,6 @@ export function defineTool<TInput, const TName extends string>(
 
   return [toolDefinition, wrappedHandler];
 }
+
+/** McpToolAction is the action an MCP tool requires: a project action, or none for tools that skip authz. */
+export type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;
