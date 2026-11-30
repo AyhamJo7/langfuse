@@ -20,6 +20,7 @@ import {
 } from "@/src/server/api/trpc";
 import { RuleService } from "./ruleService";
 import {
+  CodeEvaluatorTargetWarningsSchema,
   CreateOrAttachFromEvaluatorFiltersSchema,
   CreateRuleSchema,
   CreateTraceTranscriptRuleSchema,
@@ -143,6 +144,31 @@ export const ruleRouter = createTRPCRouter({
         ctx.session.projectId,
         input.datasetId,
       );
+    }),
+
+  codeEvaluatorTargetWarnings: protectedProjectProcedure
+    .input(CodeEvaluatorTargetWarningsSchema)
+    .query(({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:read",
+      });
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "evaluator:read",
+      });
+      if (input.targetObject === TopicsTargetObject) {
+        throwIfTraceTranscriptEvalsUnavailable(
+          ctx.session,
+          ctx.session.projectId,
+        );
+      }
+      return serviceForContext(ctx).getCodeEvaluatorTargetWarnings({
+        ...input,
+        projectId: ctx.session.projectId,
+      });
     }),
 
   suggestName: protectedProjectProcedure

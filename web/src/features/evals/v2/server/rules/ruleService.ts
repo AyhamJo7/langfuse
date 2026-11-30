@@ -2,6 +2,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   extractTranscriptEvalVariables,
+  getCodeEvaluatorTargetWarning,
   InvalidRequestError,
   isTraceTranscriptEvalType,
   isExperimentEvaluationRule,
@@ -205,6 +206,41 @@ export class RuleService {
       projectId,
       evaluatorIds,
       visibility: this.visibility,
+    });
+  }
+
+  /**
+   * Non-blocking hints for code evaluators whose source reads the context the
+   * rule target does not provide. The scan is a heuristic, so it never rejects
+   * an assignment.
+   */
+  async getCodeEvaluatorTargetWarnings(params: {
+    projectId: string;
+    targetObject: EvalTargetObject | typeof TopicsTargetObject;
+    evaluatorIds: string[];
+  }) {
+    const evaluators = await evaluatorRepository.findEvaluatorsByIds({
+      prisma: this.prisma,
+      projectId: params.projectId,
+      evaluatorIds: params.evaluatorIds,
+    });
+    const ruleTarget =
+      params.targetObject === TopicsTargetObject ? "trace" : "observation";
+    return evaluators.flatMap((evaluator) => {
+      const version = evaluator.versions[0];
+      if (
+        evaluator.type !== EvalTemplateType.CODE ||
+        !version?.sourceCode ||
+        !version.sourceCodeLanguage
+      ) {
+        return [];
+      }
+      const message = getCodeEvaluatorTargetWarning({
+        sourceCode: version.sourceCode,
+        language: version.sourceCodeLanguage,
+        ruleTarget,
+      });
+      return message ? [{ evaluatorId: evaluator.id, message }] : [];
     });
   }
 

@@ -14,6 +14,7 @@ async function userCodeErrorMessage(
   language: CodeEvalRuntimeLanguage,
   targetType: CodeEvalPayload["targetType"],
   runnerMessage: string,
+  sourceCode = "",
 ) {
   const outcome = await runCodeBasedEvaluationDispatch({
     dispatcher: {
@@ -29,7 +30,7 @@ async function userCodeErrorMessage(
     executionTraceId: "trace-1",
     jobExecutionId: "job-1",
     evaluator: { id: "evaluator-1" },
-    version: { sourceCode: "", sourceCodeLanguage: language },
+    version: { sourceCode, sourceCodeLanguage: language },
     targetType,
     extractedVariables: [],
     traceName: "test",
@@ -57,5 +58,58 @@ describe("runCodeBasedEvaluationDispatch", () => {
     expect(
       await userCodeErrorMessage("TYPESCRIPT", "trace", missingTrace),
     ).toBe(missingTrace);
+  });
+  it("explains a crash on the context the rule target does not provide and keeps the original error", async () => {
+    const traceRuleMessage = (
+      language: CodeEvalRuntimeLanguage,
+      message: string,
+    ) =>
+      userCodeErrorMessage(
+        language,
+        "trace",
+        message,
+        "function evaluate(ctx) { return ctx.observation.input; }\ndef evaluate(ctx): return ctx.observation.input",
+      );
+    const observationRuleMessage = (message: string) =>
+      userCodeErrorMessage(
+        "TYPESCRIPT",
+        "observation",
+        message,
+        "function evaluate(ctx) { return ctx.trace.threads; }",
+      );
+
+    const pythonCrash =
+      "AttributeError: 'NoneType' object has no attribute 'input' (line 3)";
+    expect(await traceRuleMessage("PYTHON", pythonCrash)).toBe(
+      `This evaluator reads ctx.observation, but it runs on a trace rule, where only ctx.trace is available. Read ctx.trace.threads, or attach the evaluator to an observation or experiment rule. Original error: ${pythonCrash}`,
+    );
+    for (const crash of [
+      "TypeError: Cannot read properties of undefined (reading 'input')",
+      "TypeError: Cannot read properties of undefined (reading 'toolCalls')",
+      "TypeError: Cannot destructure property 'input' of 'ctx.observation' as it is undefined.",
+    ]) {
+      expect(await traceRuleMessage("TYPESCRIPT", crash)).toContain(
+        `Original error: ${crash}`,
+      );
+    }
+    expect(
+      await observationRuleMessage(
+        "TypeError: Cannot read properties of undefined (reading 'threads')",
+      ),
+    ).toContain(
+      "reads ctx.trace, but it runs on an observation or experiment rule",
+    );
+
+    const unrelated =
+      "TypeError: Cannot read properties of undefined (reading 'foo')";
+    expect(await traceRuleMessage("TYPESCRIPT", unrelated)).toBe(unrelated);
+    expect(
+      await userCodeErrorMessage(
+        "TYPESCRIPT",
+        "trace",
+        "TypeError: Cannot read properties of undefined (reading 'input')",
+        "function evaluate(ctx) { return ctx.trace.threads[0].input; }",
+      ),
+    ).toBe("TypeError: Cannot read properties of undefined (reading 'input')");
   });
 });

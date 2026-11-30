@@ -1,9 +1,12 @@
 /* eslint-disable no-nested-ternary */
 import {
+  EvalTemplateType,
   isTraceTranscriptEvalType,
   TopicsTargetObject,
 } from "@langfuse/shared";
+import { useShallow } from "zustand/react/shallow";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import {
@@ -91,9 +94,20 @@ export function RuleEvaluatorsStep({
         sourceUnavailableMessage: undefined,
         emptyDescription: undefined,
       };
-  const hasAssignments = useRuleSetupStore(
-    (state) => state.assignments.length > 0,
+  const assignments = useRuleSetupStore((state) => state.assignments);
+  const targetObject = useRuleSetupStore((state) => state.targetObject);
+  const codeEvaluatorIds = useRuleSetupStore(
+    useShallow((state) =>
+      state.assignments
+        .filter(({ evaluatorType }) => evaluatorType === EvalTemplateType.CODE)
+        .map(({ evaluatorId }) => evaluatorId),
+    ),
   );
+  const targetWarnings = api.evalsV2.rules.codeEvaluatorTargetWarnings.useQuery(
+    { projectId, targetObject, evaluatorIds: codeEvaluatorIds },
+    { enabled: codeEvaluatorIds.length > 0 },
+  );
+  const hasAssignments = assignments.length > 0;
   const costEstimate = useRuleCostEstimate({ projectId });
   const availableEstimates = costEstimate.estimates.filter(
     (estimate) => estimate.estimatedCostUsd !== null,
@@ -152,6 +166,19 @@ export function RuleEvaluatorsStep({
           footerTrailing={total}
         />
       </EvalVariableSourceColumnsProvider>
+      {codeEvaluatorIds.length > 0
+        ? (targetWarnings.data ?? []).map(({ evaluatorId, message }) => (
+            <Banner key={evaluatorId} variant="warning">
+              <span className="font-bold">
+                {assignments.find(
+                  (assignment) => assignment.evaluatorId === evaluatorId,
+                )?.evaluatorName ?? "Evaluator"}
+                :
+              </span>{" "}
+              {message}
+            </Banner>
+          ))
+        : null}
       {costEstimate.status === "error" && hasAssignments ? (
         <p className="text-muted-foreground text-xs">
           Cost estimates are temporarily unavailable.

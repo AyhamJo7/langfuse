@@ -166,6 +166,15 @@ export const SuggestRuleNameSchema = z.object({
   targetObject: RuleFilterTargetSchema,
 });
 
+export const CodeEvaluatorTargetWarningsSchema = z.object({
+  projectId: z.string(),
+  targetObject: z.union([
+    z.enum(EvalTargetObject),
+    z.literal(TopicsTargetObject),
+  ]),
+  evaluatorIds: z.array(z.string()).max(100),
+});
+
 export const CreateOrAttachFromEvaluatorFiltersSchema = z.object({
   projectId: z.string(),
   evaluatorId: z.string().min(1),

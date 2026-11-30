@@ -84,6 +84,7 @@ export * from "./features/evals/evalExecutionMetadata";
 export * from "./features/evals/outputDefinition";
 export * from "./features/evals/decisionModel";
 export * from "./features/evals/codeEvalConstants";
+export * from "./features/evals/codeEvalTargetContext";
 export {
   extractValueFromObject,
   extractValueFromObjectAsString,

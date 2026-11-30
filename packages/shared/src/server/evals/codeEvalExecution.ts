@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
 import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
+import { explainCodeEvalTargetMismatchError } from "../../features/evals/codeEvalTargetContext";
 import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
 import type { CodeEvalTraceThread } from "../transcript/eval-threads";
 
@@ -295,13 +296,22 @@ export async function runCodeBasedEvaluationDispatch(params: {
   } catch (error) {
     const errorDetails = getCodeEvalErrorDetails(error);
     const visibleError = getCodeEvalUserVisibleError(error);
-    if (
-      params.version.sourceCodeLanguage === "PYTHON" &&
-      params.targetType === "trace" &&
-      visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
-      OLD_PYTHON_RUNNER_TRACE_ERROR.test(visibleError.message)
-    ) {
-      visibleError.message = OLD_PYTHON_RUNNER_TRACE_MESSAGE;
+    if (visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR) {
+      if (
+        params.version.sourceCodeLanguage === "PYTHON" &&
+        params.targetType === "trace" &&
+        OLD_PYTHON_RUNNER_TRACE_ERROR.test(visibleError.message)
+      ) {
+        visibleError.message = OLD_PYTHON_RUNNER_TRACE_MESSAGE;
+      } else {
+        visibleError.message =
+          explainCodeEvalTargetMismatchError({
+            sourceCode: params.version.sourceCode,
+            language: params.version.sourceCodeLanguage,
+            ruleTarget: params.targetType,
+            message: visibleError.message,
+          }) ?? visibleError.message;
+      }
     }
     const traceError = {
       name: errorDetails.name,
