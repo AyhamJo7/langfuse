@@ -11,7 +11,7 @@ import {
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { useModelSelection } from "@/src/features/dashboard/hooks/useModelSelection";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import type { DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -68,8 +68,7 @@ export const GenerationLatencyCard = ({
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
   const isLatencyEnabled = !isLoading && hasModelSelection;
 
-  const latenciesQuery: QueryType = {
-    view: "observations",
+  const latenciesQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "providedModelName" }],
     metrics: [
       { measure: "latency", aggregation: "p50" },
@@ -100,7 +99,7 @@ export const GenerationLatencyCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const latencies = useScheduledDashboardExecuteQuery(
     {

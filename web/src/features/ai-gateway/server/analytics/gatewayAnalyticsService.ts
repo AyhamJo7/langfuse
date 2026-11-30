@@ -1,6 +1,10 @@
 import { TRPCError } from "@trpc/server";
-import { InvalidRequestError, type FilterCondition } from "@langfuse/shared";
-import { validateQuery, type QueryType } from "@langfuse/shared/query";
+import { InvalidRequestError } from "@langfuse/shared";
+import {
+  validateQuery,
+  type QueryType,
+  type TypedFilter,
+} from "@langfuse/shared/query";
 import { executeQuery } from "@langfuse/shared/query/server";
 
 import { GATEWAY_TRAFFIC_FILTER } from "@/src/features/ai-gateway/constants/gatewayTrafficFilter";
@@ -55,7 +59,9 @@ export class GatewayAnalyticsService {
   }
 }
 
-function keyOwnerFilter(ownerUserId: string): FilterCondition {
+function keyOwnerFilter(
+  ownerUserId: string,
+): TypedFilter<"observations", "v2"> {
   return {
     column: "aiGatewayKeyOwnerUserId",
     operator: "any of",
