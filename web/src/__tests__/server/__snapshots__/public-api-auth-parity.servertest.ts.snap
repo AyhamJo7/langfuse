@@ -411,7 +411,6 @@ exports[`public-api auth parity > legacy matches the captured baseline except do
   "GET projects/index | admin/admin": 401,
   "GET projects/index | agent/basic": 401,
   "GET projects/index | agent/bearer": 401,
-  "GET projects/index | org/basic": 403,
   "GET projects/index | org/bearer": 401,
   "GET projects/index | project/basic": 200,
   "GET projects/index | project/bearer": 403,
