@@ -20,13 +20,7 @@ const TARGET_TYPE_FIELDS = ["targetType", "target_type"];
 const DEFAULT_CONTEXT_PARAMETER = "ctx";
 
 const EVALUATE_PARAMETER_PATTERN =
-  /(?:function\s+evaluate|def\s+evaluate|\bevaluate\s*=\s*(?:async\s*)?(?:function\s*)?)\s*\(\s*([A-Za-z_$][\w$]*)/;
-
-const TYPESCRIPT_NON_CODE_PATTERN =
-  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g;
-
-const PYTHON_NON_CODE_PATTERN =
-  /"""[\s\S]*?"""|'''[\s\S]*?'''|#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g;
+  /(?:function\s+evaluate|def\s+evaluate|(?<![\w$])evaluate\s*=\s*(?:async\s*)?(?:function\s*)?)\s*\(\s*([A-Za-z_$][\w$]*)/;
 
 const MISSING_CONTEXT_HINT: Record<CodeEvalContextKey, string> = {
   observation:
@@ -40,9 +34,10 @@ function missingContextFor(ruleTarget: CodeEvalRuleTarget): CodeEvalContextKey {
 }
 
 const CONTEXT_MEMBER_ACCESS_PATTERN =
-  /([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
+  /(?<![\w$])([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
 
-const DESTRUCTURING_PATTERN = /\{([^{}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g;
+const DESTRUCTURING_PATTERN =
+  /\{([^{}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g;
 
 const PYTHON_NULL_ACCESS_PATTERN =
   /^AttributeError: 'NoneType' object has no attribute '([^']+)'(?: \(line \d+\))?$/;
@@ -52,16 +47,101 @@ const TYPESCRIPT_NULL_ACCESS_PATTERNS = [
   /^TypeError: Cannot destructure property '([^']+)' of '[^']+' as it is (?:undefined|null)\.$/,
 ];
 
+type ScanFrame =
+  | {
+      kind: "string";
+      quote: string;
+      interpolated: boolean;
+      multiline: boolean;
+    }
+  | { kind: "expression"; braceDepth: number };
+
+/**
+ * Blanks comments and string text in one linear pass, keeping the
+ * expressions inside template literals and Python f-strings, so that
+ * `ctx.trace` mentioned in prose is ignored and `${ctx.trace}` is not.
+ */
+function stripNonCode(source: string, language: CodeEvalSourceLanguage) {
+  const python = language === "PYTHON";
+  const frames: ScanFrame[] = [];
+  let code = "";
+  let i = 0;
+
+  while (i < source.length) {
+    const char = source[i]!;
+    const frame = frames[frames.length - 1];
+
+    if (frame?.kind === "string") {
+      if (char === "\\") {
+        i += 2;
+      } else if (source.startsWith(frame.quote, i)) {
+        frames.pop();
+        i += frame.quote.length;
+      } else if (char === "\n" && !frame.multiline) {
+        frames.pop();
+        i += 1;
+      } else if (
+        frame.interpolated &&
+        (python
+          ? char === "{" && source[i + 1] !== "{"
+          : char === "$" && source[i + 1] === "{")
+      ) {
+        frames.push({ kind: "expression", braceDepth: 0 });
+        code += " ";
+        i += python ? 1 : 2;
+      } else if (python && char === "{" && source[i + 1] === "{") {
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (frame?.kind === "expression") {
+      if (char === "}" && frame.braceDepth === 0) {
+        frames.pop();
+        i += 1;
+        continue;
+      }
+      if (char === "{") frame.braceDepth += 1;
+      if (char === "}") frame.braceDepth -= 1;
+    }
+
+    if (python ? char === "#" : source.startsWith("//", i)) {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (!python && source.startsWith("/*", i)) {
+      const end = source.indexOf("*/", i + 2);
+      i = end === -1 ? source.length : end + 2;
+      continue;
+    }
+    if (char === '"' || char === "'" || (!python && char === "`")) {
+      const triple = python && source.startsWith(char.repeat(3), i);
+      const quote = triple ? char.repeat(3) : char;
+      const prefix = python ? source.slice(Math.max(0, i - 2), i) : "";
+      frames.push({
+        kind: "string",
+        quote,
+        interpolated: python ? /[fF]/.test(prefix) : char === "`",
+        multiline: triple || char === "`",
+      });
+      code += " ";
+      i += quote.length;
+      continue;
+    }
+
+    code += char;
+    i += 1;
+  }
+  return code;
+}
+
 function scanCodeEvalContextReads(
   source: string,
   language: CodeEvalSourceLanguage,
 ) {
-  const code = source.replace(
-    language === "PYTHON"
-      ? PYTHON_NON_CODE_PATTERN
-      : TYPESCRIPT_NON_CODE_PATTERN,
-    " ",
-  );
+  const code = stripNonCode(source, language);
   const parameter =
     EVALUATE_PARAMETER_PATTERN.exec(code)?.[1] ?? DEFAULT_CONTEXT_PARAMETER;
   const fieldsRead = new Set<string>();

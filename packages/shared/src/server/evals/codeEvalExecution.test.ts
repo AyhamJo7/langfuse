@@ -83,21 +83,23 @@ describe("runCodeBasedEvaluationDispatch", () => {
     expect(await traceRuleMessage("PYTHON", pythonCrash)).toBe(
       `This evaluator reads ctx.observation, but it runs on a trace rule, where only ctx.trace is available. Read ctx.trace.threads, or attach the evaluator to an observation or experiment rule. Original error: ${pythonCrash}`,
     );
+    const traceRuleHint =
+      "This evaluator reads ctx.observation, but it runs on a trace rule, where only ctx.trace is available. Read ctx.trace.threads, or attach the evaluator to an observation or experiment rule.";
     for (const crash of [
       "TypeError: Cannot read properties of undefined (reading 'input')",
       "TypeError: Cannot read properties of undefined (reading 'toolCalls')",
       "TypeError: Cannot destructure property 'input' of 'ctx.observation' as it is undefined.",
     ]) {
-      expect(await traceRuleMessage("TYPESCRIPT", crash)).toContain(
-        `Original error: ${crash}`,
+      expect(await traceRuleMessage("TYPESCRIPT", crash)).toBe(
+        `${traceRuleHint} Original error: ${crash}`,
       );
     }
     expect(
       await observationRuleMessage(
         "TypeError: Cannot read properties of undefined (reading 'threads')",
       ),
-    ).toContain(
-      "reads ctx.trace, but it runs on an observation or experiment rule",
+    ).toBe(
+      "This evaluator reads ctx.trace, but it runs on an observation or experiment rule, where only ctx.observation is available. Read ctx.observation, or attach the evaluator to a trace rule. Original error: TypeError: Cannot read properties of undefined (reading 'threads')",
     );
 
     const unrelated =

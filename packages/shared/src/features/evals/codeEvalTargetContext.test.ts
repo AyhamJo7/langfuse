@@ -70,6 +70,34 @@ describe("getCodeEvaluatorTargetWarning", () => {
     ).toBeNull();
     expect(
       warn(
+        "function evaluate(ctx) { const note = `ctx.trace.threads`; return { scores: [] }; }",
+        "TYPESCRIPT",
+        "observation",
+      ),
+    ).toBeNull();
+    expect(
+      warn(
+        "function evaluate(ctx) { return { scores: [{ value: `${ctx.trace.threads.length}` }] }; }",
+        "TYPESCRIPT",
+        "observation",
+      ),
+    ).toContain("reads ctx.trace");
+    expect(
+      warn(
+        'def evaluate(ctx):\n  comment = f"count {ctx.trace.threads}"\n  return EvaluationResult(scores=[])',
+        "PYTHON",
+        "observation",
+      ),
+    ).toContain("reads ctx.trace");
+    expect(
+      warn(
+        'def evaluate(ctx):\n  comment = f"ctx.trace.threads {{x}}"\n  return EvaluationResult(scores=[])',
+        "PYTHON",
+        "observation",
+      ),
+    ).toBeNull();
+    expect(
+      warn(
         "function evaluate(ctx) { return ctx.trace ? a(ctx.trace) : b(ctx.observation); }",
         "TYPESCRIPT",
         "trace",
