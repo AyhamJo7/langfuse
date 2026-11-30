@@ -35,13 +35,22 @@ const MISSING_CONTEXT_HINT: Record<CodeEvalContextKey, string> = {
     "This evaluator reads ctx.trace, but it runs on an observation or experiment rule, where only ctx.observation is available. Read ctx.observation, or attach the evaluator to a trace rule.",
 };
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function missingContextFor(ruleTarget: CodeEvalRuleTarget): CodeEvalContextKey {
   return ruleTarget === "trace" ? "observation" : "trace";
 }
+
+const CONTEXT_MEMBER_ACCESS_PATTERN =
+  /([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
+
+const DESTRUCTURING_PATTERN = /\{([^{}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g;
+
+const PYTHON_NULL_ACCESS_PATTERN =
+  /^AttributeError: 'NoneType' object has no attribute '([^']+)'(?: \(line \d+\))?$/;
+
+const TYPESCRIPT_NULL_ACCESS_PATTERNS = [
+  /^TypeError: Cannot read properties of (?:undefined|null) \(reading '([^']+)'\)$/,
+  /^TypeError: Cannot destructure property '([^']+)' of '[^']+' as it is (?:undefined|null)\.$/,
+];
 
 function scanCodeEvalContextReads(
   source: string,
@@ -53,19 +62,27 @@ function scanCodeEvalContextReads(
       : TYPESCRIPT_NON_CODE_PATTERN,
     " ",
   );
-  const parameter = escapeRegExp(
-    EVALUATE_PARAMETER_PATTERN.exec(code)?.[1] ?? DEFAULT_CONTEXT_PARAMETER,
-  );
-  const reads = (field: string) =>
-    new RegExp(`\\b${parameter}\\s*\\??\\.\\s*${field}\\b`).test(code) ||
-    (language === "TYPESCRIPT" &&
-      new RegExp(`\\{[^}]*\\b${field}\\b[^}]*\\}\\s*=\\s*${parameter}\\b`).test(
-        code,
-      ));
+  const parameter =
+    EVALUATE_PARAMETER_PATTERN.exec(code)?.[1] ?? DEFAULT_CONTEXT_PARAMETER;
+  const fieldsRead = new Set<string>();
+  for (const [, object, field] of code.matchAll(
+    CONTEXT_MEMBER_ACCESS_PATTERN,
+  )) {
+    if (object === parameter && field) fieldsRead.add(field);
+  }
+  if (language === "TYPESCRIPT") {
+    for (const [, pattern, object] of code.matchAll(DESTRUCTURING_PATTERN)) {
+      if (object !== parameter || !pattern) continue;
+      for (const entry of pattern.split(",")) {
+        const field = entry.split(":")[0]?.trim();
+        if (field) fieldsRead.add(field);
+      }
+    }
+  }
   return {
-    observation: reads("observation"),
-    trace: reads("trace"),
-    branchesOnTarget: TARGET_TYPE_FIELDS.some(reads),
+    observation: fieldsRead.has("observation"),
+    trace: fieldsRead.has("trace"),
+    branchesOnTarget: TARGET_TYPE_FIELDS.some((field) => fieldsRead.has(field)),
   };
 }
 
@@ -94,22 +111,17 @@ function isNullishContextRead(params: {
   language: CodeEvalSourceLanguage;
   missing: CodeEvalContextKey;
 }): boolean {
-  const fields = UNAVAILABLE_CONTEXT_FIELDS[params.missing]
-    .map(escapeRegExp)
-    .join("|");
-  if (params.language === "PYTHON") {
-    return new RegExp(
-      `^AttributeError: 'NoneType' object has no attribute '(${fields})'( \\(line \\d+\\))?$`,
-    ).test(params.message);
-  }
-  return (
-    new RegExp(
-      `^TypeError: Cannot read properties of (undefined|null) \\(reading '(${fields})'\\)$`,
-    ).test(params.message) ||
-    new RegExp(
-      `^TypeError: Cannot destructure property '(${fields})' of '.+' as it is (undefined|null)\\.$`,
-    ).test(params.message)
-  );
+  const patterns =
+    params.language === "PYTHON"
+      ? [PYTHON_NULL_ACCESS_PATTERN]
+      : TYPESCRIPT_NULL_ACCESS_PATTERNS;
+  return patterns.some((pattern) => {
+    const field = pattern.exec(params.message)?.[1];
+    return (
+      field !== undefined &&
+      UNAVAILABLE_CONTEXT_FIELDS[params.missing].includes(field)
+    );
+  });
 }
 
 /**
