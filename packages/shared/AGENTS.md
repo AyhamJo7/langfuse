@@ -84,6 +84,10 @@
   `encryption_keys` table, and the write policy. Reads decrypt LFE1 values
   whatever the license or setting; writes are encrypted only where the policy
   says so, and fail closed when a key cannot be loaded.
+  Every event-bucket client comes from `createEventUploadStorageService`
+  (`src/server/s3/index.ts`), which wraps it in `EncryptingStorageService`;
+  build new event-bucket clients there, never with `StorageServiceFactory`
+  directly, or their objects bypass encryption.
 - Seeder and support scripts: `scripts/seeder/*`, `clickhouse/scripts/*`
 
 ## Export Entry Points
