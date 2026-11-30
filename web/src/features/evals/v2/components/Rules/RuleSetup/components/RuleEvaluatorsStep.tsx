@@ -1,10 +1,8 @@
 /* eslint-disable no-nested-ternary */
 import {
-  EvalTemplateType,
   isTraceTranscriptEvalType,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { useShallow } from "zustand/react/shallow";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
@@ -19,6 +17,7 @@ import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvalu
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { api, sendAsPostOption } from "@/src/utils/api";
+import { useCodeEvaluatorTargetWarnings } from "@/src/features/evals/v2/hooks/useCodeEvaluatorTargetWarnings";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
@@ -95,18 +94,7 @@ export function RuleEvaluatorsStep({
         emptyDescription: undefined,
       };
   const assignments = useRuleSetupStore((state) => state.assignments);
-  const targetObject = useRuleSetupStore((state) => state.targetObject);
-  const codeEvaluatorIds = useRuleSetupStore(
-    useShallow((state) =>
-      state.assignments
-        .filter(({ evaluatorType }) => evaluatorType === EvalTemplateType.CODE)
-        .map(({ evaluatorId }) => evaluatorId),
-    ),
-  );
-  const targetWarnings = api.evalsV2.rules.codeEvaluatorTargetWarnings.useQuery(
-    { projectId, targetObject, evaluatorIds: codeEvaluatorIds },
-    { enabled: codeEvaluatorIds.length > 0 },
-  );
+  const targetWarnings = useCodeEvaluatorTargetWarnings({ projectId });
   const hasAssignments = assignments.length > 0;
   const costEstimate = useRuleCostEstimate({ projectId });
   const availableEstimates = costEstimate.estimates.filter(
@@ -166,19 +154,17 @@ export function RuleEvaluatorsStep({
           footerTrailing={total}
         />
       </EvalVariableSourceColumnsProvider>
-      {codeEvaluatorIds.length > 0
-        ? (targetWarnings.data ?? []).map(({ evaluatorId, message }) => (
-            <Banner key={evaluatorId} variant="warning">
-              <span className="font-bold">
-                {assignments.find(
-                  (assignment) => assignment.evaluatorId === evaluatorId,
-                )?.evaluatorName ?? "Evaluator"}
-                :
-              </span>{" "}
-              {message}
-            </Banner>
-          ))
-        : null}
+      {targetWarnings.map(({ evaluatorId, message }) => (
+        <Banner key={evaluatorId} variant="warning">
+          <span className="font-bold">
+            {assignments.find(
+              (assignment) => assignment.evaluatorId === evaluatorId,
+            )?.evaluatorName ?? "Evaluator"}
+            :
+          </span>{" "}
+          {message}
+        </Banner>
+      ))}
       {costEstimate.status === "error" && hasAssignments ? (
         <p className="text-muted-foreground text-xs">
           Cost estimates are temporarily unavailable.

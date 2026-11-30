@@ -36,8 +36,7 @@ function missingContextFor(ruleTarget: CodeEvalRuleTarget): CodeEvalContextKey {
 const CONTEXT_MEMBER_ACCESS_PATTERN =
   /(?<![\w$])([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
 
-const DESTRUCTURING_PATTERN =
-  /\{([^{}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g;
+const DESTRUCTURING_PATTERN = /\{([^{}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g;
 
 const PYTHON_NULL_ACCESS_PATTERN =
   /^AttributeError: 'NoneType' object has no attribute '([^']+)'(?: \(line \d+\))?$/;
