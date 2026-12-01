@@ -25,3 +25,19 @@ export function getEvalVariableColumnIds(targetObject?: string) {
   }
   return OBSERVATION_VARIABLE_COLUMN_IDS;
 }
+
+/**
+ * Variables mapped to a column the target does not provide, such as threads on
+ * an observation rule. An empty column id is an unmapped placeholder.
+ */
+export function findUnreadableVariables(
+  mapping: { templateVariable: string; selectedColumnId: string }[],
+  targetObject: string,
+) {
+  const columnIds = getEvalVariableColumnIds(targetObject);
+  return mapping.flatMap(({ templateVariable, selectedColumnId }) =>
+    selectedColumnId === "" || columnIds.includes(selectedColumnId)
+      ? []
+      : [templateVariable],
+  );
+}

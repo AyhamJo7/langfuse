@@ -1,4 +1,10 @@
-import { createRuleSetupStore, isRuleDraftDirty } from "./createRuleSetupStore";
+import { TopicsTargetObject } from "@langfuse/shared";
+
+import {
+  createRuleSetupStore,
+  findUnreadableAssignments,
+  isRuleDraftDirty,
+} from "./createRuleSetupStore";
 
 describe("rule setup store", () => {
   const initialDraft = {
@@ -59,5 +65,59 @@ describe("rule setup store", () => {
     store.getState().actions.setSelectedObservation({ id: "sample" } as never);
 
     expect(isRuleDraftDirty(store.getState())).toBe(false);
+  });
+
+  it("flags judge mappings the target cannot read until they are remapped", () => {
+    const observationMapping = [
+      { templateVariable: "input", selectedColumnId: "input" },
+    ];
+    const threadsMapping = [
+      {
+        templateVariable: "input",
+        selectedColumnId: "threads",
+        jsonSelector: "$[0].messages",
+      },
+    ];
+    const draft = (defaultVariableMapping: typeof observationMapping) => ({
+      ...initialDraft,
+      assignments: [
+        {
+          evaluatorId: "judge",
+          evaluatorName: "Judge",
+          evaluatorType: "LLM_AS_JUDGE" as const,
+          defaultVariableMapping,
+          variableMapping: null,
+        },
+        {
+          evaluatorId: "code",
+          evaluatorName: "Code",
+          evaluatorType: "CODE" as const,
+          defaultVariableMapping,
+          variableMapping: null,
+        },
+      ],
+    });
+    const unreadable = (store: ReturnType<typeof createRuleSetupStore>) =>
+      findUnreadableAssignments(store.getState()).map(
+        ({ evaluatorId, variables }) => ({ evaluatorId, variables }),
+      );
+
+    const observationRule = createRuleSetupStore(draft(threadsMapping));
+    expect(unreadable(observationRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
+    observationRule
+      .getState()
+      .actions.setVariableMapping("judge", observationMapping);
+    expect(unreadable(observationRule)).toEqual([]);
+
+    const traceRule = createRuleSetupStore(draft(observationMapping), {
+      targetObject: TopicsTargetObject,
+    });
+    expect(unreadable(traceRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
+    traceRule.getState().actions.setVariableMapping("judge", threadsMapping);
+    expect(unreadable(traceRule)).toEqual([]);
   });
 });

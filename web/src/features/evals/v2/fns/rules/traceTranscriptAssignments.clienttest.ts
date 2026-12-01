@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  needsTraceMapping,
   rulesNeedingOverride,
   traceTranscriptAssignments,
-  traceTranscriptMapping,
 } from "./traceTranscriptAssignments";
 
 describe("traceTranscriptAssignments", () => {
@@ -62,36 +60,6 @@ describe("traceTranscriptAssignments", () => {
       { evaluatorId: "explicit", variableMapping: explicitMapping },
       { evaluatorId: "edited", variableMapping: editedMapping },
     ]);
-  });
-
-  it("asks for an explicit threads mapping when the evaluator's mapping reads other fields", () => {
-    const observationMapping = [
-      { templateVariable: "input", selectedColumnId: "input" },
-    ];
-
-    expect(traceTranscriptMapping(observationMapping)).toEqual([
-      { templateVariable: "input", selectedColumnId: "", jsonSelector: null },
-    ]);
-    expect(
-      needsTraceMapping({
-        evaluatorType: "LLM_AS_JUDGE",
-        variableMapping: null,
-        defaultVariableMapping: observationMapping,
-      }),
-    ).toBe(true);
-    expect(
-      needsTraceMapping({
-        evaluatorType: "LLM_AS_JUDGE",
-        variableMapping: [
-          {
-            templateVariable: "input",
-            selectedColumnId: "threads",
-            jsonSelector: "$[0].messages",
-          },
-        ],
-        defaultVariableMapping: observationMapping,
-      }),
-    ).toBe(false);
   });
 
   it("flags inheriting rules whose target cannot read the evaluator mapping", () => {
