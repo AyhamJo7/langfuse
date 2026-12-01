@@ -62,6 +62,24 @@ describe("Keyring", () => {
     ).rejects.toThrow(DecryptionError);
   });
 
+  it("adds the next key version once the active one is retired, and still reads the old one", async () => {
+    const store = memoryStore();
+    const context = "project-a/trace/t/e.json";
+    const written = await encryptInstanceValue(
+      { plaintext: Buffer.from("old"), context, compress: false },
+      keyringFor(store),
+    );
+    store.rows.get("instance/1")!.status = "DECRYPT_ONLY";
+
+    const keyring = keyringFor(store);
+    await expect(keyring.getActiveKey(INSTANCE_SCOPE)).resolves.toMatchObject({
+      version: 2,
+    });
+    expect(
+      Buffer.from(await decryptValue({ value: written, context }, keyring)),
+    ).toEqual(Buffer.from("old"));
+  });
+
   it("does not cache a failed key load", async () => {
     const store = memoryStore();
     const keyring = keyringFor(store);
