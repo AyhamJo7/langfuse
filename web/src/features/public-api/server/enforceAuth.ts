@@ -255,6 +255,7 @@ function logIncorrectProjectIds(
   logger.warn("Public API project ids do not match", {
     ...sources,
     matches,
+    public_key: getPublicKey(context),
     url: req.url,
   });
 }
@@ -356,6 +357,12 @@ function getBoundOrgId(context: AuthorizationContext): string | undefined {
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.projectId;
+}
+
+/** getPublicKey returns the authenticated API key's public key. */
+function getPublicKey(context: AuthorizationContext): string | undefined {
+  if (context.principal.kind !== "apiKey") return undefined;
+  return context.principal.publicKey;
 }
 
 /** getHeaderLangfuseProjectId returns the project the Langfuse project header names. */
