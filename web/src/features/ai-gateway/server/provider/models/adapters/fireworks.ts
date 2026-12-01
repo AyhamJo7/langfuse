@@ -5,7 +5,11 @@ import {
   getGatewayProviderDefinition,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { requestJson, standardHttpError } from "./shared";
-import type { GatewayModelCatalogEntry, ModelDiscoveryAdapter } from "../types";
+import type {
+  GatewayModelCatalogEntry,
+  ModelDiscoveryAdapter,
+  ModelDiscoveryError,
+} from "../types";
 
 const UNKNOWN_CREATED_AT = new Date(0).toISOString();
 const PAGE_SIZE = "200";
@@ -49,8 +53,6 @@ const modelSchema = z.object({
   deprecationDate: deprecationDateSchema,
 });
 
-type FireworksModel = z.infer<typeof modelSchema>;
-
 // Lists Fireworks' public serverless models. Dedicated or account-owned models
 // can still be added as custom models on the connection.
 export const fireworksModelDiscoveryAdapter: ModelDiscoveryAdapter = {
@@ -63,54 +65,91 @@ export const fireworksModelDiscoveryAdapter: ModelDiscoveryAdapter = {
     let pageToken: string | undefined;
 
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const url = new URL(definition.modelsPath, definition.baseUrl);
-      url.searchParams.set("filter", SERVERLESS_FILTER);
-      url.searchParams.set("pageSize", PAGE_SIZE);
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const pageResult = await fetchModelsPage({
+        definition,
+        headers,
+        fetcher,
+        pageToken,
+      });
+      if (!pageResult.success) return pageResult;
 
-      const result = await requestJson({ fetcher, url, headers });
-      if (!result.success) return result;
-
-      const error = standardHttpError(result.response);
-      if (error) return { success: false, error };
-
-      const parsed = responseSchema.safeParse(result.value);
-      if (!parsed.success) return { success: false, error: "provider_error" };
-
-      for (const entry of parsed.data.models) {
-        const model = modelSchema.safeParse(entry);
-        if (!model.success || model.data.state === "UPLOADING") continue;
-
-        const apiFormats = getModelApiFormats(model.data);
-        if (!apiFormats) continue;
-
-        const expiresAt = parseDeprecationDate(model.data.deprecationDate);
-        if (expiresAt !== null && expiresAt <= now) continue;
-        if (expiresAt !== null) expiries.push(expiresAt);
-
-        models.push({
-          id: model.data.name,
-          provider: "FIREWORKS",
-          canonicalSlug: model.data.name,
-          displayName: model.data.displayName || model.data.name,
-          createdAt: toCreatedAt(model.data.createTime),
-          apiFormats: [...apiFormats],
-        });
+      for (const rawModel of pageResult.models) {
+        const mapped = toCatalogEntry(rawModel, now);
+        if (!mapped) continue;
+        models.push(mapped.entry);
+        if (mapped.expiresAt !== null) expiries.push(mapped.expiresAt);
       }
 
-      if (!parsed.data.nextPageToken) {
+      if (!pageResult.nextPageToken) {
         return {
           success: true,
           models,
           expiresAt: expiries.length > 0 ? Math.min(...expiries) : undefined,
         };
       }
-      pageToken = parsed.data.nextPageToken;
+      pageToken = pageResult.nextPageToken;
     }
 
     return { success: false, error: "provider_error" };
   },
 };
+
+async function fetchModelsPage(params: {
+  definition: ReturnType<typeof getGatewayProviderDefinition>;
+  headers: Record<string, string>;
+  fetcher: typeof fetch;
+  pageToken: string | undefined;
+}): Promise<ModelsPageResult> {
+  const url = new URL(params.definition.modelsPath, params.definition.baseUrl);
+  url.searchParams.set("filter", SERVERLESS_FILTER);
+  url.searchParams.set("pageSize", PAGE_SIZE);
+  if (params.pageToken) url.searchParams.set("pageToken", params.pageToken);
+
+  const result = await requestJson({
+    fetcher: params.fetcher,
+    url,
+    headers: params.headers,
+  });
+  if (!result.success) return result;
+
+  const error = standardHttpError(result.response);
+  if (error) return { success: false, error };
+
+  const parsed = responseSchema.safeParse(result.value);
+  if (!parsed.success) return { success: false, error: "provider_error" };
+
+  return {
+    success: true,
+    models: parsed.data.models,
+    nextPageToken: parsed.data.nextPageToken ?? undefined,
+  };
+}
+
+function toCatalogEntry(
+  rawEntry: unknown,
+  now: number,
+): { entry: GatewayModelCatalogEntry; expiresAt: number | null } | null {
+  const model = modelSchema.safeParse(rawEntry);
+  if (!model.success || model.data.state === "UPLOADING") return null;
+
+  const apiFormats = getModelApiFormats(model.data);
+  if (!apiFormats) return null;
+
+  const expiresAt = parseDeprecationDate(model.data.deprecationDate);
+  if (expiresAt !== null && expiresAt <= now) return null;
+
+  return {
+    entry: {
+      id: model.data.name,
+      provider: "FIREWORKS",
+      canonicalSlug: model.data.name,
+      displayName: model.data.displayName || model.data.name,
+      createdAt: toCreatedAt(model.data.createTime),
+      apiFormats: [...apiFormats],
+    },
+    expiresAt,
+  };
+}
 
 function getModelApiFormats(
   model: FireworksModel,
@@ -149,3 +188,9 @@ function toCreatedAt(createTime: string | null | undefined) {
     ? UNKNOWN_CREATED_AT
     : new Date(timestamp).toISOString();
 }
+
+type FireworksModel = z.infer<typeof modelSchema>;
+
+type ModelsPageResult =
+  | { success: true; models: unknown[]; nextPageToken: string | undefined }
+  | { success: false; error: ModelDiscoveryError };
