@@ -1562,8 +1562,9 @@ fn fireworks_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
 }
 
 #[tokio::test]
-async fn fireworks_connections_serve_supported_formats_from_its_hosted_api_with_bearer_auth() {
+async fn fireworks_connections_serve_supported_formats_with_bearer_auth_from_their_base_url() {
     const FIREWORKS: &str = "https://api.fireworks.ai/inference/v1";
+    const FIREWORKS_US: &str = "https://us.api.fireworks.ai/inference/v1";
     let bearer = json!({"type": "Bearer", "token": "fw-key"});
     for api_format in [
         ApiFormat::OpenAiResponses,
@@ -1594,18 +1595,41 @@ async fn fireworks_connections_serve_supported_formats_from_its_hosted_api_with_
         assert!(!context.connection().has_custom_base_url());
     }
 
+    let web = FakeWeb::start(move |_| async move {
+        response(fireworks_success(
+            "openai.chat-completions",
+            FIREWORKS_US,
+            &json!({"type": "Bearer", "token": "fw-key"}),
+        ))
+    })
+    .await;
+    let context = web
+        .control_plane()
+        .resolve_at(
+            GATEWAY_KEY,
+            ApiFormat::OpenAiChatCompletions,
+            "fireworks:accounts/fireworks/models/muse-spark-open",
+            0,
+            NOW_TIME,
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert_eq!(context.connection().base_url(), FIREWORKS_US);
+    assert!(context.connection().has_custom_base_url());
+
     let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "fw-key"});
     for (api_format, base_url, auth) in [
         (ApiFormat::OpenAiDecisions, FIREWORKS, &bearer),
         (ApiFormat::AnthropicMessages, FIREWORKS, &x_api_key),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://api.fireworks.ai/inference/v1/",
+            "ftp://us.api.fireworks.ai/inference/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://proxy.example/inference/v1",
+            "https://user:pass@us.api.fireworks.ai/inference/v1",
             &bearer,
         ),
     ] {

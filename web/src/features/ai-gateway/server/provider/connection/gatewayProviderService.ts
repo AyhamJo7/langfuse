@@ -972,12 +972,13 @@ async function validateGatewayCredential(
 
   const definition = getGatewayProviderDefinition(params.provider);
   const check = definition.credentialCheck;
-  if ("path" in check || "url" in check) {
+  if ("path" in check || "originPath" in check) {
+    const baseUrl = params.baseURL ?? definition.baseUrl;
     return checkCredentialEndpoint({
       url:
-        "url" in check
-          ? new URL(check.url)
-          : new URL(`${params.baseURL ?? definition.baseUrl}${check.path}`),
+        "originPath" in check
+          ? new URL(check.originPath, baseUrl)
+          : new URL(`${baseUrl}${check.path}`),
       credential: params.credential,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,

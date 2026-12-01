@@ -433,7 +433,7 @@ type ProviderDefinition = {
   credentialCheck:
     | { model: string }
     | { path: string; usable?: (body: unknown) => boolean }
-    | { url: string; usable?: (body: unknown) => boolean };
+    | { originPath: string; usable?: (body: unknown) => boolean };
   apiFormats: readonly GatewayApiFormat[];
 };
 
@@ -525,7 +525,7 @@ const PROVIDER_REGISTRY: Record<HostedGatewayProviderName, ProviderDefinition> =
       // A test completion fails for valid keys without credits or restricted to
       // dedicated deployments; `/inference/v1/models` fails on some accounts.
       credentialCheck: {
-        url: "https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=1",
+        originPath: "/v1/accounts/fireworks/models?pageSize=1",
       },
       apiFormats: [
         "openai.responses",

@@ -33,4 +33,7 @@ export type GatewayApiFamily = Exclude<
 >;
 
 /** Providers whose connections may set a custom base URL and extra headers. */
-export type GatewayCustomEndpointProvider = GatewayApiFamily | "OPENROUTER";
+export type GatewayCustomEndpointProvider =
+  | GatewayApiFamily
+  | "OPENROUTER"
+  | "FIREWORKS";

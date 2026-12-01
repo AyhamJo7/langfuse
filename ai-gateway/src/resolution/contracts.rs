@@ -132,15 +132,17 @@ impl Provider {
     }
 
     // OpenAI and Anthropic connections may point at a compatible proxy, OpenRouter
-    // connections at another OpenRouter endpoint such as its EU one, and Azure at
-    // the customer's resource, which Web validated on save; the transport's
-    // outbound policy still decides whether the destination is reachable. Azure
-    // serves each format family under its own path. Bedrock and Vertex AI only
-    // ever target their regional endpoints, and xAI, Vercel, Google AI Studio and
-    // Fireworks their single hosted API.
+    // connections at another OpenRouter endpoint such as its EU one, Fireworks at
+    // its US-only endpoint or a compatible proxy, and Azure at the customer's
+    // resource, which Web validated on save; the transport's outbound policy still
+    // decides whether the destination is reachable. Azure serves each format family
+    // under its own path. Bedrock and Vertex AI only ever target their regional
+    // endpoints, and xAI, Vercel and Google AI Studio their single hosted API.
     pub(crate) fn allows_base_url(self, api_format: ApiFormat, base_url: &str) -> bool {
         match self {
-            Self::OpenAi | Self::Anthropic | Self::OpenRouter => valid_custom_base_url(base_url),
+            Self::OpenAi | Self::Anthropic | Self::OpenRouter | Self::Fireworks => {
+                valid_custom_base_url(base_url)
+            }
             Self::Azure => {
                 let path = match api_format {
                     ApiFormat::AnthropicMessages => AZURE_ANTHROPIC_PATH,
@@ -156,7 +158,6 @@ impl Provider {
             Self::Vercel => base_url == VERCEL_BASE_URL,
             Self::GoogleAiStudio => base_url == GOOGLE_AI_STUDIO_BASE_URL,
             Self::Vertex => vertex::allows_openai_compatible_base_url(base_url),
-            Self::Fireworks => base_url == FIREWORKS_BASE_URL,
         }
     }
 
