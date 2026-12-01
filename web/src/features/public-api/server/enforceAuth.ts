@@ -249,10 +249,7 @@ function logIncorrectProjectIds(
   const matches = incorrectSources.length === 0;
 
   setProjectIdAttributes(span, { ...sources, matches });
-  recordIncrement(projectIdStat, 1, {
-    matches: String(matches),
-    incorrect_sources: incorrectSources.join(",") || "none",
-  });
+  recordProjectIdMatches(sources, projectId);
   if (matches) return;
 
   logger.warn("Public API project ids do not match", {
@@ -268,8 +265,32 @@ function findIncorrectSources(
   projectId: string,
 ): string[] {
   return Object.entries(sources)
-    .filter(([, id]) => id && id !== projectId)
+    .filter(([, id]) => compareProjectId(id, projectId) === "mismatch")
     .map(([source]) => source);
+}
+
+/** recordProjectIdMatches counts whether each request source matches the resolved project, skipping the key's own project. */
+function recordProjectIdMatches(
+  sources: Record<string, string | undefined>,
+  projectId: string,
+): void {
+  for (const [source, id] of Object.entries(sources)) {
+    if (source === "api_key") continue;
+    recordIncrement(projectIdStat, 1, {
+      source,
+      value: compareProjectId(id, projectId),
+    });
+  }
+}
+
+/** compareProjectId reports whether a source's project id matches the resolved project. */
+function compareProjectId(
+  id: string | undefined,
+  projectId: string,
+): ProjectIdMatch {
+  if (!id) return "absent";
+  if (id === projectId) return "match";
+  return "mismatch";
 }
 
 /** setProjectIdAttributes tags the span with each defined project id attribute. */
@@ -469,6 +490,9 @@ type ResolvedOrg = Success & { orgId: string };
 
 /** ResolvedProject is project target resolution's success outcome. */
 type ResolvedProject = Success & { projectId: string };
+
+/** ProjectIdMatch is how a request source's project id compares to the resolved project. */
+type ProjectIdMatch = "match" | "mismatch" | "absent";
 
 /** @internal */
 export const __test = {
