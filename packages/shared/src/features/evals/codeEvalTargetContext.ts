@@ -6,9 +6,11 @@
  * it, never block on it.
  */
 
+import type { CodeEvalPayload } from "../../server/evals/codeEvalDispatcherTypes";
+import { TopicsTargetObject } from "./types";
+
 type CodeEvalSourceLanguage = "PYTHON" | "TYPESCRIPT";
-type CodeEvalRuleTarget = "trace" | "observation";
-type CodeEvalContextKey = "observation" | "trace";
+type CodeEvalContextKey = CodeEvalPayload["targetType"];
 
 const UNAVAILABLE_CONTEXT_FIELDS: Record<CodeEvalContextKey, string[]> = {
   observation: ["input", "output", "metadata", "toolCalls", "tool_calls"],
@@ -28,10 +30,6 @@ const MISSING_CONTEXT_HINT: Record<CodeEvalContextKey, string> = {
   trace:
     "This evaluator reads ctx.trace, but it runs on an observation or experiment rule, where only ctx.observation is available. Read ctx.observation, or attach the evaluator to a trace rule.",
 };
-
-function missingContextFor(ruleTarget: CodeEvalRuleTarget): CodeEvalContextKey {
-  return ruleTarget === "trace" ? "observation" : "trace";
-}
 
 const CONTEXT_MEMBER_ACCESS_PATTERN =
   /(?<![\w$])([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g;
@@ -166,23 +164,24 @@ function scanCodeEvalContextReads(
 }
 
 /**
- * Warns when the evaluator reads the context its rule target does not
- * provide and shows no sign of handling the target it gets. Event and
- * experiment rules both count as "observation".
+ * Warns when the evaluator reads the context the target does not provide and
+ * shows no sign of handling the target it gets.
  */
 export function getCodeEvaluatorTargetWarning(params: {
   sourceCode: string;
   language: CodeEvalSourceLanguage;
-  ruleTarget: CodeEvalRuleTarget;
+  targetObject: string;
 }): string | null {
-  const missing = missingContextFor(params.ruleTarget);
   const reads = scanCodeEvalContextReads(params.sourceCode, params.language);
-  if (!reads[missing] || reads[params.ruleTarget] || reads.branchesOnTarget) {
-    return null;
+  if (reads.branchesOnTarget) return null;
+  if (params.targetObject === TopicsTargetObject) {
+    return reads.observation && !reads.trace
+      ? "This evaluator reads ctx.observation, which traces do not provide. It will fail on every trace unless it reads ctx.trace."
+      : null;
   }
-  return missing === "observation"
-    ? "This evaluator reads ctx.observation, which trace rules do not provide. It will fail on every trace unless it reads ctx.trace."
-    : "This evaluator reads ctx.trace, which observation and experiment rules do not provide. It will fail on every run unless it reads ctx.observation.";
+  return reads.trace && !reads.observation
+    ? "This evaluator reads ctx.trace, which observations do not provide. It will fail on every run unless it reads ctx.observation."
+    : null;
 }
 
 function isNullishContextRead(params: {
@@ -212,10 +211,10 @@ function isNullishContextRead(params: {
 export function explainCodeEvalTargetMismatchError(params: {
   sourceCode: string;
   language: CodeEvalSourceLanguage;
-  ruleTarget: CodeEvalRuleTarget;
+  targetType: CodeEvalContextKey;
   message: string;
 }): string | null {
-  const missing = missingContextFor(params.ruleTarget);
+  const missing = params.targetType === "trace" ? "observation" : "trace";
   if (!scanCodeEvalContextReads(params.sourceCode, params.language)[missing]) {
     return null;
   }

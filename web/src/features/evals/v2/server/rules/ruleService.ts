@@ -224,8 +224,6 @@ export class RuleService {
       projectId: params.projectId,
       evaluatorIds: params.evaluatorIds,
     });
-    const ruleTarget =
-      params.targetObject === TopicsTargetObject ? "trace" : "observation";
     return evaluators.flatMap((evaluator) => {
       const version = evaluator.versions[0];
       if (
@@ -238,7 +236,7 @@ export class RuleService {
       const message = getCodeEvaluatorTargetWarning({
         sourceCode: version.sourceCode,
         language: version.sourceCodeLanguage,
-        ruleTarget,
+        targetObject: params.targetObject,
       });
       return message ? [{ evaluatorId: evaluator.id, message }] : [];
     });

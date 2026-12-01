@@ -308,7 +308,7 @@ export async function runCodeBasedEvaluationDispatch(params: {
           explainCodeEvalTargetMismatchError({
             sourceCode: params.version.sourceCode,
             language: params.version.sourceCodeLanguage,
-            ruleTarget: params.targetType,
+            targetType: params.targetType,
             message: visibleError.message,
           }) ?? visibleError.message;
       }

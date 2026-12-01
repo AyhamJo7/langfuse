@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getCodeEvaluatorTargetWarning } from "./codeEvalTargetContext";
+import { EvalTargetObject, TopicsTargetObject } from "./types";
 
 const OBSERVATION_TS = `function evaluate(ctx: EvaluationContext): EvaluationResult {
   const input = ctx.observation.input;
@@ -13,39 +14,44 @@ const OBSERVATION_PY = `def evaluate(ctx: EvaluationContext) -> EvaluationResult
   return EvaluationResult(scores=[])`;
 
 describe("getCodeEvaluatorTargetWarning", () => {
-  it("warns when code reads the context its rule target does not provide", () => {
+  it("warns when code reads the context its target does not provide", () => {
     const warn = (
       sourceCode: string,
       language: "PYTHON" | "TYPESCRIPT",
-      ruleTarget: "trace" | "observation",
-    ) => getCodeEvaluatorTargetWarning({ sourceCode, language, ruleTarget });
+      targetObject: string,
+    ) => getCodeEvaluatorTargetWarning({ sourceCode, language, targetObject });
 
-    expect(warn(OBSERVATION_TS, "TYPESCRIPT", "trace")).toContain(
+    expect(warn(OBSERVATION_TS, "TYPESCRIPT", TopicsTargetObject)).toContain(
       "reads ctx.observation",
     );
-    expect(warn(OBSERVATION_PY, "PYTHON", "trace")).toContain(
+    expect(warn(OBSERVATION_PY, "PYTHON", TopicsTargetObject)).toContain(
       "reads ctx.observation",
     );
-    expect(warn(TRACE_TS, "TYPESCRIPT", "observation")).toContain(
+    expect(warn(TRACE_TS, "TYPESCRIPT", EvalTargetObject.EVENT)).toContain(
+      "reads ctx.trace",
+    );
+    expect(warn(TRACE_TS, "TYPESCRIPT", EvalTargetObject.EXPERIMENT)).toContain(
       "reads ctx.trace",
     );
     expect(
       warn(
         "function evaluate(ctx) { const { observation } = ctx; return { scores: [] }; }",
         "TYPESCRIPT",
-        "trace",
+        TopicsTargetObject,
       ),
     ).toContain("reads ctx.observation");
     expect(
       warn(
         "function evaluate(context) { return context?.observation?.input; }",
         "TYPESCRIPT",
-        "trace",
+        TopicsTargetObject,
       ),
     ).toContain("reads ctx.observation");
 
-    expect(warn(OBSERVATION_TS, "TYPESCRIPT", "observation")).toBeNull();
-    expect(warn(TRACE_TS, "TYPESCRIPT", "trace")).toBeNull();
+    expect(
+      warn(OBSERVATION_TS, "TYPESCRIPT", EvalTargetObject.EVENT),
+    ).toBeNull();
+    expect(warn(TRACE_TS, "TYPESCRIPT", TopicsTargetObject)).toBeNull();
     expect(
       warn(
         `function evaluate(ctx) {
@@ -54,7 +60,7 @@ describe("getCodeEvaluatorTargetWarning", () => {
   return { scores: [] };
 }`,
         "TYPESCRIPT",
-        "trace",
+        TopicsTargetObject,
       ),
     ).toBeNull();
     expect(
@@ -65,42 +71,42 @@ describe("getCodeEvaluatorTargetWarning", () => {
     return EvaluationResult(scores=[])
   return EvaluationResult(scores=[Score(name="n", value=ctx.observation.input)])`,
         "PYTHON",
-        "trace",
+        TopicsTargetObject,
       ),
     ).toBeNull();
     expect(
       warn(
         "function evaluate(ctx) { const note = `ctx.trace.threads`; return { scores: [] }; }",
         "TYPESCRIPT",
-        "observation",
+        EvalTargetObject.EVENT,
       ),
     ).toBeNull();
     expect(
       warn(
         "function evaluate(ctx) { return { scores: [{ value: `${ctx.trace.threads.length}` }] }; }",
         "TYPESCRIPT",
-        "observation",
+        EvalTargetObject.EVENT,
       ),
     ).toContain("reads ctx.trace");
     expect(
       warn(
         'def evaluate(ctx):\n  comment = f"count {ctx.trace.threads}"\n  return EvaluationResult(scores=[])',
         "PYTHON",
-        "observation",
+        EvalTargetObject.EVENT,
       ),
     ).toContain("reads ctx.trace");
     expect(
       warn(
         'def evaluate(ctx):\n  comment = f"ctx.trace.threads {{x}}"\n  return EvaluationResult(scores=[])',
         "PYTHON",
-        "observation",
+        EvalTargetObject.EVENT,
       ),
     ).toBeNull();
     expect(
       warn(
         "function evaluate(ctx) { return ctx.trace ? a(ctx.trace) : b(ctx.observation); }",
         "TYPESCRIPT",
-        "trace",
+        TopicsTargetObject,
       ),
     ).toBeNull();
   });
