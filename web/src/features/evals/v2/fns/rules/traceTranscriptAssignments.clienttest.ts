@@ -100,5 +100,11 @@ describe("traceTranscriptAssignments", () => {
     expect(rulesNeedingOverride(threadsMapping, assignments)).toEqual([
       observationRule,
     ]);
+    expect(
+      rulesNeedingOverride(
+        [{ templateVariable: "input", selectedColumnId: "" }],
+        assignments,
+      ),
+    ).toEqual([traceRule]);
   });
 });

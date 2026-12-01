@@ -113,5 +113,20 @@ describe("runCodeBasedEvaluationDispatch", () => {
         "function evaluate(ctx) { return ctx.trace.threads[0].input; }",
       ),
     ).toBe("TypeError: Cannot read properties of undefined (reading 'input')");
+    for (const sourceCode of [
+      "function evaluate(ctx) { return ctx.trace ? ctx.trace.threads[0].input : ctx.observation.input; }",
+      'function evaluate(ctx) { return ctx.targetType === "trace" ? ctx.foo.input : ctx.observation.input; }',
+    ]) {
+      expect(
+        await userCodeErrorMessage(
+          "TYPESCRIPT",
+          "trace",
+          "TypeError: Cannot read properties of undefined (reading 'input')",
+          sourceCode,
+        ),
+      ).toBe(
+        "TypeError: Cannot read properties of undefined (reading 'input')",
+      );
+    }
   });
 });

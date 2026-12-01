@@ -52,6 +52,6 @@ export function useEvaluatorTargetWarnings(): Record<string, string> {
 function mappingWarning(variables: string[], isTraceTranscript: boolean) {
   const names = variables.map((variable) => `{{${variable}}}`).join(", ");
   return isTraceTranscript
-    ? `This mapping reads observation fields, which traces do not provide. Map ${names} to trace threads.`
+    ? `Traces only provide threads. Map ${names} to trace threads.`
     : `This mapping reads trace threads, which observations do not provide. Map ${names} to observation fields.`;
 }

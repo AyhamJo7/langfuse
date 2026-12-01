@@ -204,9 +204,10 @@ function isNullishContextRead(params: {
 
 /**
  * Explains a runner crash caused by reading the context the rule target does
- * not provide. Returns null unless the source reads that context and the
- * message is the runtime's own null-access error, so any other error stays as
- * it is. The original error is appended because the match is a heuristic.
+ * not provide. Returns null unless the source reads only that context, as in
+ * `getCodeEvaluatorTargetWarning`, and the message is the runtime's own
+ * null-access error, so any other error stays as it is. The original error is
+ * appended because the match is a heuristic.
  */
 export function explainCodeEvalTargetMismatchError(params: {
   sourceCode: string;
@@ -215,7 +216,8 @@ export function explainCodeEvalTargetMismatchError(params: {
   message: string;
 }): string | null {
   const missing = params.targetType === "trace" ? "observation" : "trace";
-  if (!scanCodeEvalContextReads(params.sourceCode, params.language)[missing]) {
+  const reads = scanCodeEvalContextReads(params.sourceCode, params.language);
+  if (!reads[missing] || reads[params.targetType] || reads.branchesOnTarget) {
     return null;
   }
   if (

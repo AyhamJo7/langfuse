@@ -119,5 +119,13 @@ describe("rule setup store", () => {
     ]);
     traceRule.getState().actions.setVariableMapping("judge", threadsMapping);
     expect(unreadable(traceRule)).toEqual([]);
+
+    const unmapped = [{ templateVariable: "input", selectedColumnId: "" }];
+    observationRule.getState().actions.setVariableMapping("judge", unmapped);
+    expect(unreadable(observationRule)).toEqual([]);
+    traceRule.getState().actions.setVariableMapping("judge", unmapped);
+    expect(unreadable(traceRule)).toEqual([
+      { evaluatorId: "judge", variables: ["input"] },
+    ]);
   });
 });
