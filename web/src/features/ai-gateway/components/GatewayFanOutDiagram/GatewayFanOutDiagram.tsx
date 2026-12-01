@@ -57,6 +57,7 @@ const DEFAULT_GEOMETRY = {
   more: {
     avatar: 32,
     step: 24,
+    maxSpan: 72,
     iconSize: "base" as const,
     iconPx: 14,
     labelGap: 12,
@@ -88,6 +89,7 @@ const COMPACT_GEOMETRY = {
   more: {
     avatar: 22,
     step: 18,
+    maxSpan: 108,
     iconSize: "sm" as const,
     iconPx: 12,
     labelGap: 8,
@@ -305,6 +307,10 @@ function ProviderPills({ layout }: { layout: Layout }) {
   const { pill, more, pillProviders, moreProviders } = layout;
   const rowCount = pillProviders.length + 1;
   const moreY = rowY(pillProviders.length, rowCount, pill.spacing, layout.hubY);
+  const moreStep = Math.min(
+    more.step,
+    Math.floor(more.maxSpan / Math.max(moreProviders.length - 1, 1)),
+  );
   const line = (y: number, endX: number) =>
     `M${layout.hubX + layout.hubGap} ${layout.hubY}C${layout.bend[0]} ${layout.hubY} ${layout.bend[1]} ${y} ${endX} ${y}`;
 
@@ -354,7 +360,7 @@ function ProviderPills({ layout }: { layout: Layout }) {
           className="stroke-foreground-tertiary opacity-40"
         />
         {moreProviders.map((provider, index) => {
-          const centerX = layout.moreX + more.avatar / 2 + index * more.step;
+          const centerX = layout.moreX + more.avatar / 2 + index * moreStep;
           const Logo = providerColorIcons[provider];
           return (
             <g key={provider}>
@@ -376,7 +382,7 @@ function ProviderPills({ layout }: { layout: Layout }) {
           x={
             layout.moreX +
             more.avatar +
-            (moreProviders.length - 1) * more.step +
+            (moreProviders.length - 1) * moreStep +
             more.labelGap
           }
           y={moreY}
