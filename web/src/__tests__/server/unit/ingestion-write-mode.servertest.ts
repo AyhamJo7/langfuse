@@ -466,8 +466,17 @@ describe("ingestion per-event authorization", () => {
     async (mode, withContext) => {
       migration.mode = mode;
       const ctx: AuthorizationContext = {
-        ...writerCtx,
-        principal: { ...writerCtx.principal, presentation: "publicKey" },
+        principal: {
+          kind: "apiKey",
+          apiKeyId: "key",
+          userId: null,
+          isInAppAgentKey: false,
+          publicKey: "pk-lf-test",
+          scope: "PROJECT",
+          presentation: "publicKey",
+          organizations: [],
+          boundResource: { orgId: "org", projectId: "project" },
+        },
         policies: [],
       };
       shadowAuth.mockResolvedValue({
