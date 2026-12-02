@@ -59,7 +59,6 @@ export default withMiddlewares({
           ctx,
           action: "llmApiKeys:update",
           resource: { projectId: auth.scope.projectId },
-          legacyDecision: { success: true, scope: auth.scope },
         });
         if (!decision.success) throw decision.error;
       }

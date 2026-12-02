@@ -124,7 +124,6 @@ export async function handleDeleteProject(
       ctx,
       action: "gateway:manage",
       resource: { orgId: scope.orgId },
-      legacyDecision: { success: true, scope },
     });
     await new ProjectService(prisma, new ApiAuthService(prisma, redis)).delete({
       organizationId: scope.orgId,

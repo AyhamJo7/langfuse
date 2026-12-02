@@ -46,9 +46,6 @@ import {
 } from "@/src/features/auth/policy/types";
 import { isPrismaException } from "@/src/utils/exceptions";
 
-/** shadowResources retains request route templates for asynchronous per-item checks. */
-const shadowResources = new WeakMap<AuthorizationContext, string>();
-
 /** shadowAuth authorizes a public-API request under the active migration mode, returning the scope or the error to render. */
 export async function shadowAuth(
   params: ShadowAuthParams,
@@ -117,9 +114,7 @@ async function legacyWithShadow(
     resource,
   });
   const result = legacyResult(legacyAuth);
-  if (result.success && newAuth.success) {
-    return { ...result, ctx: withShadowResource(newAuth.ctx, resource) };
-  }
+  if (result.success && newAuth.success) return { ...result, ctx: newAuth.ctx };
   return result;
 }
 
@@ -130,15 +125,6 @@ function getScopeIdentity(
   const successfulAuth = newAuth.success ? newAuth : legacyAuth;
   const scope = successfulAuth.success ? successfulAuth.scope : undefined;
   return { apiKeyId: scope?.apiKeyId, publicKey: scope?.publicKey };
-}
-
-function withShadowResource(
-  ctx: AuthorizationContext,
-  resource: string,
-): AuthorizationContext {
-  const shadowCtx = { ...ctx };
-  shadowResources.set(shadowCtx, resource);
-  return shadowCtx;
 }
 
 /** requestResource reads Next's matched route independently of recording spans. */
@@ -226,63 +212,16 @@ function isOrgFamily(allowedAccessLevels: ApiAccessLevel[]): boolean {
   );
 }
 
-/** shadowAuthorize enforces per-item permissions or compares them with the caller's legacy decision. */
+/** shadowAuthorize enforces per-item permissions. */
 export function shadowAuthorize(params: ShadowAuthorizeParams): Decision {
-  if (params.action === __dangerouslySkipAuthz) {
-    return { success: true };
-  }
-  if (!params.ctx) return skipAuthorization(params);
-  const decision = authorize(
+  if (params.action === __dangerouslySkipAuthz) return { success: true };
+  if (!params.ctx) return unauthorizedError("Missing authz context");
+  return authorize(
     params.ctx,
     tenantFor(params.ctx, params.resource),
     params.action,
     toResourceId(params.resource),
   );
-  return diffOrGate(params, decision);
-}
-
-/** skipAuthorization returns an early decision when policy evaluation is skipped or unavailable. */
-function skipAuthorization(params: ShadowAuthorizeParams): Decision {
-  if (env.API_AUTH_MIGRATION === "enforce") {
-    return unauthorizedError("Missing authz context");
-  }
-  return params.legacyDecision;
-}
-
-/** diffOrGate shadows the authorization outcome or enforces it depending on the AUTH_API_MIGRATION */
-function diffOrGate(
-  params: ShadowAuthorizeParams,
-  decision: Decision,
-): Decision {
-  if (env.API_AUTH_MIGRATION === "shadow") {
-    shadowAuthDiff(
-      decision,
-      params.legacyDecision,
-      params.action,
-      getAuthMetadata(params.ctx),
-    );
-    return params.legacyDecision;
-  }
-  return decision;
-}
-
-function getAuthMetadata(ctx: AuthorizationContext | undefined) {
-  return { ...getPrincipalIdentity(ctx), resource: getResource(ctx) };
-}
-
-function getPrincipalIdentity(ctx: AuthorizationContext | undefined) {
-  const principal = ctx?.principal;
-  if (principal?.kind === "apiKey") {
-    return { apiKeyId: principal.apiKeyId, publicKey: principal.publicKey };
-  }
-  if (principal?.kind === "admin") {
-    return { apiKeyId: "ADMIN_API_KEY", publicKey: "ADMIN_API_KEY" };
-  }
-  return { apiKeyId: undefined, publicKey: undefined };
-}
-
-function getResource(ctx: AuthorizationContext | undefined): string {
-  return (ctx && shadowResources.get(ctx)) ?? "unknown";
 }
 
 /** toResourceId tags a per-item resource for the PDP. */
@@ -305,14 +244,11 @@ export type ShadowAuthParams = EnforceAuthParams & {
   allowedAccessLevels: ApiAccessLevel[];
 };
 
-/** ShadowAuthorizeParams carries the per-item action, context, resource, and legacy decision. */
+/** ShadowAuthorizeParams carries the per-item action, context, and resource. */
 export type ShadowAuthorizeParams = {
   ctx: AuthorizationContext | undefined;
   action: ApiAction;
   resource: Resource;
-  legacyDecision:
-    | { success: true; scope: { accessLevel: ApiAccessLevel } }
-    | ErrorResult<BaseError>;
 };
 
 /** ShadowAuthAccessResult is a verified scope; the authorizing context rides along only when the new pipeline produced it. */

@@ -88,6 +88,32 @@ vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
   },
 }));
 
+const writerCtx: AuthorizationContext = {
+  principal: {
+    kind: "apiKey",
+    apiKeyId: "key",
+    userId: null,
+    isInAppAgentKey: false,
+    publicKey: "pk-lf-test",
+    scope: "PROJECT",
+    presentation: "privateKey",
+    organizations: [],
+    boundResource: { orgId: "org", projectId: "project" },
+  },
+  policies: [
+    [
+      {
+        id: "writer-policy",
+        tenantId: OrganizationId("org"),
+        roleId: SystemRoleId("ADMIN"),
+        actions: ["traces:create", "scores:save"],
+        resources: [ProjectId("project")],
+        effect: "ALLOW",
+      },
+    ],
+  ],
+};
+
 describe("legacy ingestion write-mode filter", () => {
   const scoreEvent = { id: "score", type: "score-create" };
   const sdkLogEvent = { id: "log", type: "sdk-log" };
@@ -186,6 +212,7 @@ describe("legacy ingestion score-only organization cutoff", () => {
         plan: "cloud:hobby",
         rateLimitOverrides: [],
       },
+      ctx: writerCtx,
     });
   }
 
@@ -324,6 +351,7 @@ describe("Langfuse Cloud v3 ingestion cutoff", () => {
         plan: "cloud:hobby",
         rateLimitOverrides: [],
       },
+      ctx: writerCtx,
     });
   });
 
@@ -385,6 +413,7 @@ describe("Langfuse Cloud v3 ingestion cutoff", () => {
         plan: "cloud:hobby",
         rateLimitOverrides: [],
       },
+      ctx: writerCtx,
     });
 
     try {
@@ -414,13 +443,11 @@ describe("Langfuse Cloud v3 ingestion cutoff", () => {
   });
 });
 
-describe("ingestion per-event shadow comparison", () => {
+describe("ingestion per-event authorization", () => {
   beforeEach(() => {
-    migration.mode = "shadow";
     legacyIngestionGate.writeMode = "dual";
     legacyIngestionGate.scoreOnlyCutoff = undefined;
     shadowAuth.mockReset();
-    recordIncrement.mockClear();
     vi.mocked(processEventBatch).mockReset();
     vi.mocked(processEventBatch).mockImplementation((input, auth, options) =>
       originalProcessEventBatch.current!(input, auth, options),
@@ -428,40 +455,20 @@ describe("ingestion per-event shadow comparison", () => {
   });
 
   it.each([
-    ["legacy", false, undefined],
-    ["shadow", false, undefined],
-    ["shadow", true, "new_allows"],
-    ["enforce", false, undefined],
+    ["legacy", false],
+    ["shadow", false],
+    ["enforce", false],
+    ["legacy", true],
+    ["shadow", true],
+    ["enforce", true],
   ] as const)(
-    "%s keeps public-key trace rejection when new authorization allows=%s",
-    async (mode, allowTrace, parity) => {
+    "%s enforces the key's trace permission (context=%s)",
+    async (mode, withContext) => {
       migration.mode = mode;
       const ctx: AuthorizationContext = {
-        principal: {
-          kind: "apiKey",
-          apiKeyId: "key",
-          userId: null,
-          isInAppAgentKey: false,
-          publicKey: "pk-lf-test",
-          scope: "PROJECT",
-          presentation: "publicKey",
-          organizations: [],
-          boundResource: { orgId: "org", projectId: "project" },
-        },
-        policies: allowTrace
-          ? [
-              [
-                {
-                  id: "trace-policy",
-                  tenantId: OrganizationId("org"),
-                  roleId: SystemRoleId("ADMIN"),
-                  actions: ["traces:create"],
-                  resources: [ProjectId("project")],
-                  effect: "ALLOW",
-                },
-              ],
-            ]
-          : [],
+        ...writerCtx,
+        principal: { ...writerCtx.principal, presentation: "publicKey" },
+        policies: [],
       };
       shadowAuth.mockResolvedValue({
         success: true,
@@ -474,7 +481,7 @@ describe("ingestion per-event shadow comparison", () => {
           plan: "cloud:hobby",
           rateLimitOverrides: [],
         },
-        ctx: mode === "legacy" ? undefined : ctx,
+        ctx: withContext ? ctx : undefined,
       });
       const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
         method: "POST",
@@ -511,25 +518,49 @@ describe("ingestion per-event shadow comparison", () => {
       expect(vi.mocked(processEventBatch).mock.calls[0][0]).not.toContainEqual(
         expect.objectContaining({ id: "trace-event" }),
       );
-      if (parity) {
-        expect(recordIncrement).toHaveBeenCalledWith(
-          "langfuse.authz.parity",
-          1,
-          expect.objectContaining({
-            action: "traces:create",
-            result: parity,
-            legacy_code: 401,
-          }),
-        );
-      } else {
-        expect(recordIncrement).not.toHaveBeenCalledWith(
-          "langfuse.authz.parity",
-          expect.anything(),
-          expect.anything(),
-        );
-      }
     },
   );
+
+  it("accepts a trace event the key's policy allows in shadow", async () => {
+    migration.mode = "shadow";
+    shadowAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        accessLevel: "scores",
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: writerCtx,
+    });
+    vi.mocked(processEventBatch).mockResolvedValue({
+      successes: [{ id: "trace-event", status: 201 }],
+      errors: [],
+    });
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Basic dGVzdDp0ZXN0" },
+      body: {
+        batch: [
+          {
+            id: "trace-event",
+            timestamp: new Date().toISOString(),
+            type: "trace-create",
+            body: { id: "trace-id" },
+          },
+        ],
+      },
+    });
+
+    await handler(req, res);
+
+    expect(vi.mocked(processEventBatch).mock.calls[0][0]).toEqual([
+      expect.objectContaining({ id: "trace-event" }),
+    ]);
+  });
 });
 
 describe("ingestion error responses", () => {
@@ -549,6 +580,7 @@ describe("ingestion error responses", () => {
         plan: "cloud:hobby",
         rateLimitOverrides: [],
       },
+      ctx: writerCtx,
     });
     vi.mocked(processEventBatch).mockReset();
   });
