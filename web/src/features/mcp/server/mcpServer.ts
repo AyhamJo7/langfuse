@@ -206,7 +206,7 @@ export async function createMcpServer(
   return server;
 }
 
-/** assertToolAuthorized reports enforce-mode denials as MCP errors. */
+/** assertToolAuthorized reports policy denials as MCP errors. */
 function assertToolAuthorized(
   definition: ToolDefinition,
   context: ServerContext,
@@ -215,10 +215,6 @@ function assertToolAuthorized(
     ctx: context.auth,
     action: definition.action,
     resource: { projectId: context.projectId },
-    legacyDecision: {
-      success: true,
-      scope: { accessLevel: context.accessLevel },
-    },
   });
   if (!decision.success) {
     const { code, message } = formatErrorForUser(decision.error);

@@ -10,7 +10,6 @@ import {
   markProjectIngestFailure,
   createIngestionAttribution,
   processEventBatch,
-  type ApiAccessLevel,
   redactLangfuseSecretKeys,
 } from "@langfuse/shared/src/server";
 import { telemetry } from "@/src/features/telemetry";
@@ -51,10 +50,7 @@ import {
 } from "@/src/features/public-api/server/shadowAuth";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { type ProjectAction } from "@langfuse/shared/rbac";
-import {
-  unauthorizedError,
-  type AuthorizationContext,
-} from "@/src/features/auth/policy/types";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
   isLegacyIngestionScoreOnlyOrg,
   recordLegacyIngestionScoreOnlyRejection,
@@ -262,7 +258,6 @@ export default async function handler(
         const authorized = authorizeIngestionBatch(
           batchForProcessing,
           authCtx,
-          scope.accessLevel,
           projectId,
         );
 
@@ -424,7 +419,6 @@ export function filterBatchForEventsOnly(
 function authorizeIngestionBatch(
   batch: unknown[],
   ctx: AuthorizationContext | undefined,
-  accessLevel: ApiAccessLevel,
   projectId: string,
 ): IngestionBatchFilter {
   const batchForProcessing: unknown[] = [];
@@ -434,7 +428,6 @@ function authorizeIngestionBatch(
       ctx,
       action: ingestionActionForEventType(eventTypeOf(event)),
       resource: { projectId },
-      legacyDecision: ingestionLegacyDecision(eventTypeOf(event), accessLevel),
     });
     if (!decision.success) {
       rejectedErrors.push({
@@ -448,20 +441,6 @@ function authorizeIngestionBatch(
     batchForProcessing.push(event);
   }
   return { batchForProcessing, rejectedErrors };
-}
-
-function ingestionLegacyDecision(
-  eventType: string | null,
-  accessLevel: ApiAccessLevel,
-) {
-  if (
-    eventType === eventTypes.SDK_LOG ||
-    accessLevel === "project" ||
-    (eventType === eventTypes.SCORE_CREATE && accessLevel === "scores")
-  ) {
-    return { success: true as const, scope: { accessLevel } };
-  }
-  return unauthorizedError("Access Scope Denied");
 }
 
 /** ingestionActionForEventType maps an event type to the project action its write asserts; SDK logs skip authz. */

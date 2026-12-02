@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ForbiddenError } from "@langfuse/shared";
 import {
   OrganizationId,
   ProjectId,
@@ -12,12 +11,6 @@ const { env } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/src/env.mjs", () => ({ env }));
-
-const { shadowAuthDiff } = vi.hoisted(() => ({ shadowAuthDiff: vi.fn() }));
-
-vi.mock("@/src/features/public-api/server/shadowAuthDiff", () => ({
-  shadowAuthDiff,
-}));
 
 import { __test } from "@/src/features/mcp/server/mcpServer";
 import type { ToolDefinition } from "@/src/features/mcp/core/define-tool";
@@ -81,7 +74,6 @@ const tool = (action: ApiAction): ToolDefinition => ({
 describe("assertToolAuthorized", () => {
   beforeEach(() => {
     env.API_AUTH_MIGRATION = "enforce";
-    shadowAuthDiff.mockReset();
   });
 
   it("throws a formatted InvalidRequest error when the context lacks the tool's action", () => {
@@ -134,13 +126,6 @@ describe("assertToolAuthorized", () => {
     ).not.toThrow();
   });
 
-  it("passes when no context resolved in legacy", () => {
-    env.API_AUTH_MIGRATION = "legacy";
-    expect(() =>
-      assertToolAuthorized(tool("prompts:CUD"), serverContext(undefined)),
-    ).not.toThrow();
-  });
-
   it("rejects a gated tool without context in enforce", () => {
     expect(() =>
       assertToolAuthorized(tool("prompts:CUD"), serverContext()),
@@ -152,45 +137,27 @@ describe("assertToolAuthorized", () => {
     );
   });
 
-  describe("shadow mode", () => {
-    beforeEach(() => {
-      env.API_AUTH_MIGRATION = "shadow";
-    });
-
-    it("diffs a denied action without throwing", () => {
+  it.each(["legacy", "shadow"])(
+    "enforces the tool's permission in %s",
+    (mode) => {
+      env.API_AUTH_MIGRATION = mode;
       expect(() =>
         assertToolAuthorized(
           tool("prompts:CUD"),
           serverContext(authContext([allowPrompts])),
         ),
-      ).not.toThrow();
-      expect(shadowAuthDiff).toHaveBeenCalledWith(
-        { success: false, error: expect.any(ForbiddenError) },
-        { success: true, scope: { accessLevel: "project" } },
-        "prompts:CUD",
-        {
-          apiKeyId: "key_1",
-          publicKey: "pk-lf-1",
-          resource: "unknown",
-        },
+      ).toThrow(
+        expect.objectContaining({
+          code: ProtocolErrorCode.InvalidRequest,
+        }) as Error,
       );
-    });
-
-    it("diffs an allowed action", () => {
-      assertToolAuthorized(
-        tool("prompts:read"),
-        serverContext(authContext([allowPrompts])),
+      expect(() =>
+        assertToolAuthorized(tool("prompts:CUD"), serverContext(undefined)),
+      ).toThrow(
+        expect.objectContaining({
+          code: ProtocolErrorCode.InvalidRequest,
+        }) as Error,
       );
-      expect(shadowAuthDiff).toHaveBeenCalledWith(
-        { success: true },
-        { success: true, scope: { accessLevel: "project" } },
-        "prompts:read",
-        {
-          apiKeyId: "key_1",
-          publicKey: "pk-lf-1",
-          resource: "unknown",
-        },
-      );
-    });
-  });
+    },
+  );
 });

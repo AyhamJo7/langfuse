@@ -55,10 +55,7 @@ vi.mock(
   }),
 );
 
-import {
-  shadowAuth,
-  shadowAuthorize,
-} from "@/src/features/public-api/server/shadowAuth";
+import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
@@ -646,71 +643,6 @@ describe("shadow parity metadata", () => {
         resource: "GET /api/public/prompts/[promptName]",
       });
     }
-  });
-
-  it("carries the request resource into every asynchronous per-item check", async () => {
-    mockLegacyProjectAuth.mockResolvedValue({ scope });
-    mockEnforceAuth.mockResolvedValue({
-      success: true,
-      scope,
-      ctx: authContext(),
-    });
-    const req = request("/api/public/mcp");
-    const result = await call(req);
-    expect(result.success).toBe(true);
-    if (!result.success) throw new Error("Expected successful legacy auth");
-    setRequestMeta(req, {});
-    mockShadowAuthDiff.mockClear();
-
-    await Promise.all(
-      [1, 2, 3].map(async () => {
-        await Promise.resolve();
-        shadowAuthorize({
-          ctx: result.ctx,
-          action: "prompts:CUD",
-          resource: { projectId: "prj_1" },
-          legacyDecision: { success: true, scope },
-        });
-      }),
-    );
-
-    expect(mockShadowAuthDiff).toHaveBeenCalledTimes(3);
-    for (const args of mockShadowAuthDiff.mock.calls) {
-      expect(args[0]).toMatchObject({ success: false });
-      expect(args[3]).toEqual({
-        apiKeyId: "key_1",
-        publicKey: "pk-lf-1",
-        resource: "GET /api/public/mcp",
-      });
-    }
-  });
-
-  it("isolates request resources when authentication reuses the same context", async () => {
-    mockLegacyProjectAuth.mockResolvedValue({ scope });
-    mockEnforceAuth.mockResolvedValue({
-      success: true,
-      scope,
-      ctx: authContext(),
-    });
-    const first = await call(request("/api/public/mcp"));
-    const second = await call(request("/api/public/ingestion"));
-    if (!first.success || !second.success) {
-      throw new Error("Expected successful legacy auth");
-    }
-    mockShadowAuthDiff.mockClear();
-
-    for (const result of [first, second]) {
-      shadowAuthorize({
-        ctx: result.ctx,
-        action: "prompts:CUD",
-        resource: { projectId: "prj_1" },
-        legacyDecision: { success: true, scope },
-      });
-    }
-
-    expect(
-      mockShadowAuthDiff.mock.calls.map((args) => args[3].resource),
-    ).toEqual(["GET /api/public/mcp", "GET /api/public/ingestion"]);
   });
 
   it("never falls back to a concrete URL when route metadata is unavailable", async () => {
