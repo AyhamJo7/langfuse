@@ -65,6 +65,7 @@ import {
 import { FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS } from "../utils/searchText";
 import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { QueryCompileError } from "./errors";
+import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { describeRelation } from "./relations";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
 import { ClickHouseOperationNodeTransformer } from "./transformer";
@@ -176,27 +177,43 @@ export function mapValues<V>(
   return functionCall("mapValues", [map]);
 }
 
+/**
+ * ClickHouse `mapContains(map, key)`: the map has an entry for `key`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function mapContains(
+  map: Expression<Record<string, unknown>>,
+  key: Expression<string>,
+): ChExpression<SqlBool> {
+  return functionCall("mapContains", [map, key]);
+}
+
 /** ClickHouse `uniq(value)`, an approximate distinct count. */
 export function uniq(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniq", [value]);
 }
 
+/**
+ * ClickHouse `uniqCombined(value)`, an approximate distinct count with a
+ * fixed-size state, more accurate than `uniq` and exact for small counts.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
+  return aggregate("uniqCombined", [value]);
+}
+
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(AggregateFunctionNode.create("count", []));
+export function count(): ChExpression<number> {
+  return aggregate("count", []);
 }
 
 /** ClickHouse `medianExact(expression)`. */
 export function medianExact(
   expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [expression.toOperationNode()]),
-  );
+): ChExpression<number> {
+  return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
@@ -207,19 +224,9 @@ export function dateDiff(
   start: Expression<unknown>,
   end: Expression<unknown>,
 ): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    // ClickHouse requires the unit to be a constant, so it is inlined rather
-    // than bound. `DateDiffUnit` keeps it to known keywords.
-    FunctionNode.create("dateDiff", [
-      ValueNode.createImmediate(unit),
-      start.toOperationNode(),
-      end.toOperationNode(),
-    ]),
-  );
+  // ClickHouse requires the unit to be a constant, so it is inlined rather
+  // than bound. `DateDiffUnit` keeps it to known keywords.
+  return functionCall("dateDiff", [literal(unit), start, end]);
 }
 
 /**
@@ -241,7 +248,7 @@ function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
+  return new ExpressionWrapper(
     asOperationNode(
       ArrayIndexNode.create(
         container.toOperationNode(),
@@ -254,39 +261,25 @@ function subscript<V>(
 
 /**
  * Sum of the map values whose key contains `needle`, case-insensitively:
- * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`.
- * The lambda is built as a `->` binary operation; Kysely has no lambda node.
- * Pass a code constant as `literal(...)` so it is inlined.
+ * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`,
+ * the lambda parameter named as {@link mapFilter} names it. Pass a code
+ * constant as `literal(...)` so it is inlined.
  */
 export function sumMapValuesWhereKeyContains(
-  map: Expression<Record<string, unknown>>,
+  map: Expression<Record<string, number>>,
   needle: Expression<string>,
 ): ChExpression<number> {
-  // `positionCaseInsensitive(x.1, needle) > 0`
-  const keyMatches = BinaryOperationNode.create(
-    FunctionNode.create("positionCaseInsensitive", [
-      qualifiedColumn("x", "1"),
-      needle.toOperationNode(),
-    ]),
-    OperatorNode.create(">"),
-    ValueNode.createImmediate(0),
-  );
-  // `x -> <keyMatches>`
-  const lambda = BinaryOperationNode.create(
-    ColumnNode.create("x"),
-    OperatorNode.create("->"),
-    keyMatches,
-  );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    FunctionNode.create("arraySum", [
-      FunctionNode.create("mapValues", [
-        FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
-      ]),
-    ]),
+  return arraySum(
+    mapValues(
+      mapFilter(
+        (entry) =>
+          greaterThan(
+            positionCaseInsensitive(tupleElement(entry, "1"), needle),
+            literal(0),
+          ),
+        map,
+      ),
+    ),
   );
 }
 
@@ -348,6 +341,18 @@ export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
 }
 
 /**
+ * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
+ * string, as the string builder binds time bounds; ClickHouse compares it
+ * exactly against the `DateTime64(6)` / `DateTime64(3)` columns, and against
+ * the ledger's `DateTime('UTC')` `ingested_at` with its milliseconds kept.
+ */
+export const utcDateTime = (date: Date): ChExpression<Date> =>
+  typedValue<Date>(
+    convertDateToClickhouseDateTime(date),
+    "DateTime64(3, 'UTC')",
+  );
+
+/**
  * A constant inlined into the SQL text rather than bound, so code-defined
  * constants (`level = 'ERROR'`, `span_id != ''`) render as literals. Never
  * pass user input; bind it instead. A string with a backslash throws when
@@ -395,6 +400,16 @@ export function nullIf<T>(
   return functionCall("nullIf", [value, other]);
 }
 
+/**
+ * ClickHouse `nullIf(value, '')`: an empty string reads as NULL. The `''` is
+ * inlined, as in the dashboard views' SQL strings.
+ */
+export function nullIfEmpty(
+  value: Expression<string | null>,
+): ChExpression<string | null> {
+  return nullIf(value, literal(""));
+}
+
 /** ClickHouse `ifNull(value, fallback)`. */
 export function ifNull<T>(
   value: Expression<T | null>,
@@ -403,8 +418,10 @@ export function ifNull<T>(
   return functionCall("ifNull", [value, fallback]);
 }
 
-/** ClickHouse `toBool(value)`. */
-export function toBool(value: Expression<SqlBool>): ChExpression<boolean> {
+/** ClickHouse `toBool(value)`: a condition, or a number (0 is false). */
+export function toBool(
+  value: Expression<SqlBool | number>,
+): ChExpression<boolean> {
   return functionCall("toBool", [value]);
 }
 
@@ -419,7 +436,14 @@ export function greatest<T>(...values: Expression<T>[]): ChExpression<T> {
 }
 
 /** ClickHouse `concat(a, b, …)`. */
-export function concat(...values: Expression<string>[]): ChExpression<string> {
+export function concat(...values: Expression<string>[]): ChExpression<string>;
+/** ClickHouse `concat(a, b, …)` over a nullable string: NULL if one is NULL. */
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null>;
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null> {
   return functionCall("concat", values);
 }
 
@@ -457,9 +481,11 @@ export function arraySort<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arraySort", [array]);
 }
 
-/** ClickHouse `notEmpty(array)`. */
-export function notEmpty(array: Expression<unknown[]>): ChExpression<SqlBool> {
-  return functionCall("notEmpty", [array]);
+/** ClickHouse `notEmpty(value)`: a non-empty array or string. */
+export function notEmpty(
+  value: Expression<unknown[] | string | null>,
+): ChExpression<SqlBool> {
+  return functionCall("notEmpty", [value]);
 }
 
 /** ClickHouse `empty(array)`. */
@@ -529,6 +555,13 @@ export function endsWith(
 /** ClickHouse `lower(value)`: lowercases ASCII letters only. */
 export function lower(value: Expression<string>): ChExpression<string> {
   return functionCall("lower", [value]);
+}
+
+/** ClickHouse `lowerUTF8(value)`: lowercases every UTF-8 letter. */
+export function lowerUTF8<T extends string | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return functionCall("lowerUTF8", [value]);
 }
 
 /** ClickHouse `toString(value)`. */
@@ -648,6 +681,18 @@ export function arrayExists<T>(
   return functionCall("arrayExists", [lambda(["x"], predicate), array]);
 }
 
+/**
+ * ClickHouse `arrayFilter(x -> predicate, array)`: the elements `predicate`
+ * keeps. `predicate` receives the lambda parameter named like
+ * {@link arrayExists} names its own.
+ */
+export function arrayFilter<T>(
+  predicate: (element: Expression<T>) => Expression<SqlBool>,
+  array: Expression<T[]>,
+): ChExpression<T[]> {
+  return functionCall("arrayFilter", [lambda(["x"], predicate), array]);
+}
+
 /** ClickHouse `any(value)`: some value of the group. */
 export function anyValue<T>(value: Expression<T>): ChExpression<T> {
   return aggregate("any", [value]);
@@ -682,6 +727,18 @@ export function uniqIf(
   return aggregate("uniqIf", [value, condition]);
 }
 
+/**
+ * ClickHouse `uniqCombinedIf(value, condition)`, see {@link uniqCombined}.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function uniqCombinedIf(
+  value: Expression<unknown>,
+  condition: Expression<SqlBool>,
+): ChExpression<number> {
+  return aggregate("uniqCombinedIf", [value, condition]);
+}
+
 /** ClickHouse `avgIf(value, condition)`. */
 export function avgIf(
   value: Expression<number>,
@@ -690,9 +747,57 @@ export function avgIf(
   return aggregate("avgIf", [value, condition]);
 }
 
+/** ClickHouse `minIf(value, condition)`: the smallest value among the matching rows. */
+export function minIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("minIf", [value, condition]);
+}
+
+/** ClickHouse `maxIf(value, condition)`: the largest value among the matching rows. */
+export function maxIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("maxIf", [value, condition]);
+}
+
+/**
+ * ClickHouse `sumIf(value, condition)`: the sum over the matching rows, NULL
+ * for a `Nullable` `value` when no row matches.
+ */
+export function sumIf<T extends number | null>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("sumIf", [value, condition]);
+}
+
+/** ClickHouse `sumMapIf(map, condition)`: per-key sums over the matching rows. */
+export function sumMapIf<V>(
+  map: Expression<Record<string, V>>,
+  condition: Expression<SqlBool>,
+): ChExpression<Record<string, V>> {
+  return aggregate("sumMapIf", [map, condition]);
+}
+
 /** ClickHouse `groupArray(value)`. */
 export function groupArray<T>(value: Expression<T>): ChExpression<T[]> {
   return aggregate("groupArray", [value]);
+}
+
+/** ClickHouse `flatten(arrays)`: the elements of every inner array, in order. */
+export function flatten<T>(arrays: Expression<T[][]>): ChExpression<T[]> {
+  return functionCall("flatten", [arrays]);
+}
+
+/** ClickHouse `groupArrayIf(value, condition)`. */
+export function groupArrayIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T[]> {
+  return aggregate("groupArrayIf", [value, condition]);
 }
 
 /** ClickHouse `groupUniqArray(value)`. */
@@ -862,9 +967,29 @@ export function byteLength(
   return functionCall("length", [expression]);
 }
 
+/** ClickHouse `lengthUTF8(expression)`: length of a String in code points. */
+export function lengthUTF8(
+  expression: Expression<string>,
+): ChExpression<number> {
+  return functionCall("lengthUTF8", [expression]);
+}
+
 /** ClickHouse `xxHash32(expression)`. */
 export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
+}
+
+/**
+ * ClickHouse `cityHash64(first, ...rest)`: one UInt64 hash over all
+ * arguments, e.g. a seeded sampling order `cityHash64(trace_id, {seed})`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function cityHash64(
+  first: Expression<unknown>,
+  ...rest: Expression<unknown>[]
+): ChExpression<number> {
+  return functionCall("cityHash64", [first, ...rest]);
 }
 
 /** ClickHouse `toJSONString(expression)`. */
@@ -943,6 +1068,24 @@ export function interval(
   return functionCall(INTERVAL_FUNCTIONS[unit], [
     ValueNode.createImmediate(count),
   ]);
+}
+
+/**
+ * `value - step`: the time `step` earlier, as ClickHouse computes it
+ * (`{p:DateTime64(3)} - toIntervalHour(1)`); a JS `Date` is bound. Chain
+ * calls for several steps.
+ */
+export function minusInterval(
+  value: Expression<Date> | Date,
+  step: Expression<IntervalValue>,
+): ChExpression<Date> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      toNode(dateArg(value)),
+      OperatorNode.create("-"),
+      toNode(step),
+    ),
+  );
 }
 
 /**
@@ -1146,6 +1289,20 @@ export function tupleIn(
   );
 }
 
+/** `left > right`. */
+function greaterThan(
+  left: Expression<unknown>,
+  right: Expression<unknown>,
+): ChExpression<SqlBool> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      left.toOperationNode(),
+      OperatorNode.create(">"),
+      right.toOperationNode(),
+    ),
+  );
+}
+
 /** `expression != ''`, with the empty string inlined rather than bound. */
 function nonEmpty(expression: Expression<string>): ChExpression<SqlBool> {
   return new ExpressionWrapper(
@@ -1163,13 +1320,7 @@ export function argMaxIf<T>(
   by: Expression<unknown>,
   condition: Expression<SqlBool>,
 ): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]),
-  );
+  return aggregate("argMaxIf", [value, by, condition]);
 }
 
 /**
@@ -1474,7 +1625,7 @@ class FinalPlugin implements KyselyPlugin {
       // cloneWithFroms appends; replacing the list avoids
       // `FROM scores AS s, scores AS s FINAL`.
       ...(node.from ? { from: FromNode.create(froms) } : {}),
-      ...(joins.length ? { joins } : {}),
+      ...(joins.length > 0 ? { joins } : {}),
     } as RootOperationNode;
   }
 

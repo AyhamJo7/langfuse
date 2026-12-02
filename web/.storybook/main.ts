@@ -19,12 +19,29 @@ const STORY_EXTENSIONS = "@(js|jsx|mjs|ts|tsx)";
 // explicit story titles are rejected by the title plugin.
 const STORY_TITLE_GROUPS: StoryTitleGroup[] = [
   {
+    directory: "src/components/design-system/charts",
+    titlePrefix: "Design/Components/Charts",
+  },
+  {
+    directory: "src/components/design-system/fields",
+    titlePrefix: "Design/Components/Fields",
+  },
+  {
     directory: "src/components/design-system/table/columns",
     titlePrefix: "Design/Components/Table/Columns",
   },
   {
     directory: "src/components/design-system/table/components",
     titlePrefix: "Design/Components/Table/Cells",
+  },
+  {
+    directory:
+      "src/features/ai-gateway/components/GatewayGuardrailDialogController",
+    titlePrefix: "Features/AI Gateway/Guardrails",
+  },
+  {
+    directory: "src/features/ai-gateway/components/GatewayGuardrailsPage",
+    titlePrefix: "Features/AI Gateway/Guardrails",
   },
   {
     directory: "src/features/ai-gateway/components",
@@ -52,6 +69,9 @@ const DESIGN_REFERENCE_STORIES = [
   "ThemeTokens/Typography",
   "ThemeTokens/Layout",
   "ThemeTokens/Charts",
+  "ControlHeights",
+  // Hidden backing stories for the Field Overview docs page (`tags: ["!dev"]`).
+  "Fields",
 ] as const;
 
 /**

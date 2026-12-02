@@ -1,3 +1,6 @@
+// Query-AST compiler entry points: run every compiler pass over a Kysely query
+// or condition and render ClickHouse SQL with its binds.
+
 import {
   AliasNode,
   createQueryId,
@@ -20,7 +23,7 @@ import { DedupLoweringPlugin } from "./dedup";
 import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
-import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functions";
+import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functionGuard";
 import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
 import { selectRelations } from "./relations";
 import { SchemaReferencePlugin } from "./schemaReferences";
@@ -85,6 +88,7 @@ export function compileClickhouseQuery(
  * Every compiler pass, in the order it runs. Both entry points apply this
  * list through {@link applyCompilerPasses}, so a pass added here reaches
  * compiled queries and spliced conditions alike.
+ * @internal
  */
 export function compilerPasses(projectId: string): KyselyPlugin[] {
   return [

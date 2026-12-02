@@ -29,7 +29,6 @@ import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/AuditL
 import { ModelsSettings } from "@/src/features/models/components/ModelsSettings";
 import ConfigureRetention from "@/src/features/projects/components/ConfigureRetention";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { default as ProtectedLabelsSettings } from "@/src/features/prompts/components/ProtectedLabelsSettings";
 import { SiSlack } from "@langfuse/icons/si";
 import { ScoreConfigSettings } from "@/src/features/score-configs/components/ScoreConfigSettings";
@@ -48,6 +47,8 @@ import { useBlobStorageIntegration } from "@/src/features/blobstorage-integratio
 import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -73,6 +74,12 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
+  const isGroupsUiEnabled = useIsGroupsUiEnabled();
+  const canReadGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+  const showGroups = isGroupsUiEnabled && canReadGroups;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -87,6 +94,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProjectNotificationChannels,
     showScoreConfigSettings,
     showV4Migration,
+    showGroups,
   });
 }
 
@@ -100,6 +108,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels,
   showScoreConfigSettings,
   showV4Migration,
+  showGroups,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -110,6 +119,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
+  showGroups: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -273,6 +283,13 @@ const getProjectSettingsPages = ({
     ),
   },
   {
+    title: "Groups",
+    slug: "groups",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "idp"],
+    content: <ProjectGroupsSettings projectId={project.id} />,
+    show: showGroups,
+  },
+  {
     title: "Integrations",
     slug: "integrations",
     cmdKKeywords: ["posthog", "mixpanel", "analytics", "callback", "webhook"],
@@ -341,7 +358,7 @@ export default function ProjectSettingsPage() {
         }}
       >
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </ContainerPage>
     );
@@ -521,7 +538,12 @@ const Integrations = (props: { projectId: string }) => {
             <ActionButton
               variant="secondary"
               hasAccess={hasAccess}
-              hasEntitlement={blobStorage.hasEntitlement}
+              // An existing integration stays reachable after a downgrade so
+              // its status is visible and it can be deleted.
+              hasEntitlement={
+                blobStorage.hasEntitlement ||
+                Boolean(blobStorage.query.data?.config)
+              }
               href={`/project/${props.projectId}/settings/integrations/blobstorage`}
             >
               Configure

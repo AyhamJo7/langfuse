@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import "./helpers/otelReplaySetup";
 
 import { createHash, randomInt } from "node:crypto";
@@ -1251,6 +1252,77 @@ describe(
       );
     });
 
+    it("stores no token count for an AI SDK span that reports none", async () => {
+      // A stream that ends before Anthropic reports usage carries `usage: null`.
+      const withoutUsage = stringAttribute(
+        "ai.response.providerMetadata",
+        JSON.stringify({ anthropic: { usage: null } }),
+      );
+      const tier = {
+        usage_pricing_tier_id: "otel-replay-tier",
+        usage_pricing_tier_name: "Replay default",
+      };
+      const noUsage = {
+        provided_usage_details: {},
+        usage_details: {},
+        cost_details: {},
+        usage_pricing_tier_id: null,
+        usage_pricing_tier_name: null,
+      };
+      const count = (name: string, value: number) =>
+        intAttribute(`gen_ai.usage.${name}_tokens`, value);
+      // OTLP JSON writes a count the SDK does not know as the text "NaN".
+      const unknownCount = (name: string) => ({
+        key: `gen_ai.usage.${name}_tokens`,
+        value: { doubleValue: "NaN" },
+      });
+      const cases = [
+        { attributes: [withoutUsage], stored: noUsage },
+        {
+          attributes: [unknownCount("input"), unknownCount("output")],
+          stored: noUsage,
+        },
+        {
+          attributes: [withoutUsage, count("input", 0), count("output", 0)],
+          stored: {
+            provided_usage_details: { input: 0, output: 0 },
+            usage_details: { input: 0, output: 0, total: 0 },
+            cost_details: { input: 0, output: 0, total: 0 },
+            ...tier,
+          },
+        },
+        {
+          attributes: [withoutUsage, count("input", 5)],
+          stored: {
+            provided_usage_details: { input: 5 },
+            usage_details: { input: 5, total: 5 },
+            cost_details: { input: 0.05, total: 0.05 },
+            ...tier,
+          },
+        },
+      ];
+      for (const { attributes, stored } of cases) {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            scopeName: "ai",
+            attributes: [
+              stringAttribute("ai.model.id", "gpt-4o-mini"),
+              ...attributes,
+            ],
+          }),
+          projectId: `${PROJECT_ID}-unreported-usage`,
+          fileKey: `${FILE_KEY}.unreported-usage`,
+        });
+        expectRawNativeParity(comparison);
+        const [row] = comparison.earlyRust.storedRows;
+        expect(
+          Object.fromEntries(
+            Object.keys(stored).map((column) => [column, row?.[column]]),
+          ),
+        ).toEqual(stored);
+      }
+    });
+
     it("dispatches batch evaluations together and writes each settled observation", async () => {
       const evaluations = [
         Promise.withResolvers<void>(),
@@ -1414,9 +1486,10 @@ describe(
         expect(comparison.earlyTs.sideEffects).toEqual(
           comparison.originalTs.sideEffects,
         );
-        expect(comparison.earlyRust.sideEffects).toEqual(
-          comparison.originalTs.sideEffects,
-        );
+        // The Rust path resolves each distinct lookup once and shares the result.
+        expect(comparison.earlyRust.sideEffects).toEqual([
+          ...new Set(expectedLookups),
+        ]);
         expect(comparison.originalTs.storedRows).toHaveLength(
           failLookup ? 9 : 18,
         );
@@ -1425,6 +1498,13 @@ describe(
     );
 
     it("writes both enriched observations and preserves accounting through readback", async () => {
+      // Load each snapshot the way the scheduler does: while it is scheduling.
+      const snapshots: { span_id: string; output?: unknown }[] = [];
+      otelReplayMocks.scheduleObservationEvals.mockImplementation(
+        async ({ loadSnapshot }) => {
+          snapshots.push(loadSnapshot());
+        },
+      );
       const comparison = await runOtelReplayComparison({
         bytes: Buffer.from(JSON.stringify(buildResourceSpans())),
         projectId: PROJECT_ID,
@@ -1437,8 +1517,7 @@ describe(
       expectRawNativeParity(comparison);
       expect(otelReplayMocks.scheduleObservationEvals).toHaveBeenCalledTimes(6);
       expect(
-        otelReplayMocks.scheduleObservationEvals.mock.calls
-          .map(([{ observation }]) => observation)
+        snapshots
           .filter((observation) => observation.span_id === SECOND_SPAN_ID)
           .map((observation) => observation.output),
       ).toEqual(Array(3).fill("x".repeat(1024)));
@@ -1627,6 +1706,95 @@ describe(
         expect(result.storedRows.map((row) => row.span_id).sort()).toEqual([
           "",
           SECOND_SPAN_ID,
+        ]);
+      }
+    });
+
+    it("drops a span whose time ClickHouse cannot store and keeps its sibling", async () => {
+      const resource = buildFocusedResourceSpans({})[0];
+      const scope = resource.scopeSpans![0];
+      const span = scope.spans![0];
+      const bytes = Buffer.from(
+        JSON.stringify([
+          {
+            ...resource,
+            scopeSpans: [
+              {
+                ...scope,
+                spans: [
+                  // Microseconds sent as milliseconds: year 57425.
+                  { ...span, startTimeUnixNano: "1750000000123000000000" },
+                  { ...span, spanId: createBufferId(SECOND_SPAN_ID) },
+                ],
+              },
+            ],
+          },
+        ]),
+      );
+      const comparison = await runOtelReplayComparison({
+        bytes,
+        projectId: `${PROJECT_ID}-unstorable-time`,
+        fileKey: `${FILE_KEY}.unstorable-time`,
+      });
+      expectRawNativeParity(comparison);
+      for (const result of Object.values(comparison)) {
+        expect(result.storedRows.map((row) => row.span_id)).toEqual([
+          SECOND_SPAN_ID,
+        ]);
+      }
+    });
+
+    it("stores a span without an optional time ClickHouse cannot store", async () => {
+      const resource = buildFocusedResourceSpans({})[0];
+      const scope = resource.scopeSpans![0];
+      const span = scope.spans![0];
+      const withAttribute = (
+        spanId: string,
+        key: string,
+        value: Record<string, unknown>,
+      ) => ({
+        ...span,
+        spanId: createBufferId(spanId),
+        attributes: [...(span.attributes ?? []), { key, value }],
+      });
+      const bytes = Buffer.from(
+        JSON.stringify([
+          {
+            ...resource,
+            scopeSpans: [
+              {
+                ...scope,
+                spans: [
+                  // Puts the completion start time in year 33713.
+                  withAttribute(FIRST_SPAN_ID, "ai.response.msToFirstChunk", {
+                    doubleValue: 1e15,
+                  }),
+                  // Year 10000 in UTC.
+                  withAttribute(
+                    SECOND_SPAN_ID,
+                    "langfuse.observation.completion_start_time",
+                    { stringValue: "9999-12-31T23:30:00-05:00" },
+                  ),
+                ],
+              },
+            ],
+          },
+        ]),
+      );
+      const comparison = await runOtelReplayComparison({
+        bytes,
+        projectId: `${PROJECT_ID}-unstorable-optional-time`,
+        fileKey: `${FILE_KEY}.unstorable-optional-time`,
+      });
+      expectRawNativeParity(comparison);
+      for (const result of Object.values(comparison)) {
+        expect(
+          result.storedRows
+            .map((row) => [row.span_id, row.completion_start_time])
+            .sort(),
+        ).toEqual([
+          [FIRST_SPAN_ID, null],
+          [SECOND_SPAN_ID, null],
         ]);
       }
     });

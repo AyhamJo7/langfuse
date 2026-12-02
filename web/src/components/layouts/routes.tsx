@@ -25,6 +25,7 @@ import {
   Box,
   Gauge,
   KeyRound,
+  ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { type ReactNode } from "react";
@@ -68,7 +69,11 @@ export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
 };
 
 export type Route = {
-  id?: "v4-migration" | "ai-gateway" | "gateway-ingestion-project";
+  id?:
+    | "v4-migration"
+    | "ai-gateway"
+    | "gateway-ingestion-project"
+    | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
   featureFlag?: Flag;
@@ -129,6 +134,11 @@ export const ROUTES: Route[] = [
         icon: Home,
       },
       {
+        title: "Gateway keys",
+        slug: GATEWAY_PAGE_SLUGS.apiKeys,
+        icon: KeyRound,
+      },
+      {
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
@@ -139,9 +149,9 @@ export const ROUTES: Route[] = [
         icon: Gauge,
       },
       {
-        title: "Gateway keys",
-        slug: GATEWAY_PAGE_SLUGS.apiKeys,
-        icon: KeyRound,
+        title: "Guardrails",
+        slug: GATEWAY_PAGE_SLUGS.guardrails,
+        icon: ShieldCheck,
       },
     ] as const
   ).map(({ title, slug, icon }): Route => ({
@@ -360,7 +370,9 @@ export const ROUTES: Route[] = [
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
-    show: ({ organization }) => organization?.plan === "cloud:hobby",
+    show: ({ organization }) =>
+      organization?.plan === "cloud:hobby" ||
+      organization?.plan === "cloud:enterprise-trial",
   },
   {
     title: "Upgrade plan",
@@ -369,7 +381,9 @@ export const ROUTES: Route[] = [
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
-    show: ({ organization }) => organization?.plan === "cloud:hobby",
+    show: ({ organization }) =>
+      organization?.plan === "cloud:hobby" ||
+      organization?.plan === "cloud:enterprise-trial",
   },
   {
     title: "Settings",
@@ -386,6 +400,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Book a call",
+    id: "book-a-call",
     section: RouteSection.Secondary,
     href: "",
     menuNode: ({ isCollapsed }) => (

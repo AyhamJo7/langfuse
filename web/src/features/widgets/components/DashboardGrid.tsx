@@ -12,44 +12,11 @@ import {
 } from "../components/PresetDashboardWidget";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
 import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
-
-/**
- * Container width, measured once immediately and then with a trailing
- * debounce. WidthProvider re-renders the whole grid (and every chart in it)
- * on each resize frame; measuring ourselves keeps continuous window resizes
- * from burning CPU — the layout snaps once, when the resize settles.
- */
-function useDebouncedContainerWidth(delayMs: number) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-
-    setWidth(element.getBoundingClientRect().width);
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        setWidth(element.getBoundingClientRect().width);
-      }, delayMs);
-    });
-    observer.observe(element);
-
-    return () => {
-      clearTimeout(timeout);
-      observer.disconnect();
-    };
-  }, [delayMs]);
-
-  return { containerRef, width };
-}
 
 // Hook to detect screen size
 function useMediaQuery(query: string) {
@@ -117,7 +84,6 @@ export function DashboardGrid({
     activeKey: activeChartKey,
     onActiveKeyChange: setActiveChartKey,
   };
-  const { containerRef, width } = useDebouncedContainerWidth(200);
   const [contentHeights, setContentHeights] = useState<Record<string, number>>(
     {},
   );
@@ -130,15 +96,9 @@ export function DashboardGrid({
     },
     [],
   );
-  // Rows stay 16:9-proportional to column width, with a floor so tiles keep a
-  // usable height on narrow screens — below the floor, widget content (chart
-  // floors, table rows) no longer fits and tiles scroll internally; the grid
-  // grows vertically instead. (LFE-10813)
-  const MIN_ROW_HEIGHT = 58;
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
-  const rowHeight =
-    width !== null ? Math.max(MIN_ROW_HEIGHT, ((width / 12) * 9) / 16) : 150;
+  const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
 
   // Detect if screen is medium or smaller (below 1024px). Exact complement of
   // Tailwind's `lg:` breakpoint: widget content uses `lg:` variants for its
@@ -146,7 +106,6 @@ export function DashboardGrid({
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
 
-  // Convert WidgetPlacement to react-grid-layout format
   const layout = widgets.map((w) => {
     const contentHeight = contentHeights[w.id];
     const contentRows = contentHeight
@@ -162,7 +121,7 @@ export function DashboardGrid({
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
           : w.y_size,
-      isDraggable: canEdit && !isSmallScreen, // Disable dragging on small screens
+      isDraggable: canEdit && !isSmallScreen,
       minW: 2,
       minH: 2,
     };
@@ -265,9 +224,9 @@ export function DashboardGrid({
     );
   }
 
-  // Render grid layout for larger screens
+  // Desktop grid. Small screens render the stacked layout above.
   return (
-    <div ref={containerRef}>
+    <div ref={containerRef} className="w-full min-w-0">
       {width !== null && (
         <Responsive
           className="layout"

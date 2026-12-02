@@ -6,7 +6,6 @@ import {
   deleteOrgMembership,
   updateOrgMembership,
 } from "@langfuse/shared/memberships";
-import { evictUserGatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import {
   invalidateCachedApiKeys,
@@ -14,6 +13,7 @@ import {
   withSerializableRetry,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
   isBaseError,
   LangfuseConflictError,
@@ -124,7 +124,7 @@ async function provisionMembership({
         return { kind: "unchanged", role: result.role };
       }
 
-      await evictUserGatewayResolveCache(prisma, { orgId, userId });
+      await evictUserAccessCaches(prisma, { orgId, userIds: [userId] });
       await auditLog({
         resourceType: "orgMembership",
         resourceId: result.after.id,

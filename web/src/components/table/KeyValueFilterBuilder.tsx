@@ -1,8 +1,11 @@
+import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
+import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
+import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import {
   Popover,
   PopoverAnchor,
@@ -14,11 +17,6 @@ import {
   numericRowText,
   parseNumericEntryValue,
 } from "@/src/features/filters/lib/sidebar-filter-actions";
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/features/filters/lib/numeric-operator-select";
 import { Plus, X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import type {
@@ -35,6 +33,7 @@ type KeyValueFilterBuilderProps =
       keyOptions?: string[];
       keyLevels?: KeyScoreLevels;
       availableValues: Record<string, string[]>;
+      displayByKeyValue?: Record<string, Record<string, string>>;
       activeFilters: KeyValueFilterEntry[];
       onChange: (filters: KeyValueFilterEntry[]) => void;
       keyPlaceholder?: string;
@@ -117,6 +116,7 @@ const STRING_OPERATOR_OPTIONS = Object.entries(STRING_OPERATOR_LABELS).map(
 
 type NumericOperator = keyof typeof NUMERIC_OPERATOR_LABELS;
 
+/** @internal */
 export const stringRowOperatorOptions = (
   filter: StringKeyValueFilterEntry,
   numericValues: boolean,
@@ -379,6 +379,8 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
     keyPlaceholder = "Key",
   } = props;
   const availableValues = mode === "categorical" ? props.availableValues : {};
+  const displayByKeyValue =
+    mode === "categorical" ? props.displayByKeyValue : undefined;
   const keyDetails = mode === "string" ? props.keyDetails : undefined;
   const valueOptions = mode === "string" ? props.valueOptions : undefined;
   const numericValues = mode === "string" && props.numericValues === true;
@@ -590,7 +592,10 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                     ]),
                   )
                     .filter((value) => value.length > 0)
-                    .map((value) => ({ value, label: value }))}
+                    .map((value) => ({
+                      value,
+                      label: displayByKeyValue?.[filter.key]?.[value] ?? value,
+                    }))}
                   value={filter.value as string[]}
                   onValueChange={(values) =>
                     handleFilterChange(index, { value: values })

@@ -2,8 +2,8 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
-import { evictUserGatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { invalidateCachedApiKeys } from "@langfuse/shared/src/server";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
@@ -128,9 +128,9 @@ export async function handleUpdateMembership(
     });
     return after;
   });
-  await evictUserGatewayResolveCache(prisma, {
+  await evictUserAccessCaches(prisma, {
     orgId,
-    userId: membership.userId,
+    userIds: [membership.userId],
   });
 
   await getSfdcService()?.setUserRole({

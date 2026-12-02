@@ -15,6 +15,7 @@ import { env } from "@/src/env.mjs";
 // in the provider services, which invalidate this cache, and the resulting
 // import cycle leaves these schemas undefined at module init.
 import {
+  GatewayCachedGuardrailsSchema,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
   GatewayResolveSpendLimitsSchema,
@@ -53,6 +54,11 @@ export const CachedResolveContext = z.object({
    * instead of letting the key spend without its limits.
    */
   spendLimits: GatewayResolveSpendLimitsSchema,
+  /**
+   * Required, so entries cached before guardrails existed are refetched
+   * instead of letting the key skip its guardrails.
+   */
+  guardrails: GatewayCachedGuardrailsSchema,
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),
@@ -63,6 +69,7 @@ export const CachedResolveContext = z.object({
       name: z.string(),
       provider: z.enum(gatewayProviders),
       encryptedCredential: z.string(),
+      externalId: z.string().nullable().default(null),
       allowedModels: z.array(z.string()).nullable(),
       config: GatewayProviderConfigSchema.nullable().default(null),
       baseURL: z.string().nullable().default(null),
@@ -243,13 +250,14 @@ export const invalidateGatewayResolveCacheForApiKey = (
   fastHashedSecretKey: string,
 ) => new GatewayResolveCache().invalidateApiKey(fastHashedSecretKey);
 
-/** evictUserGatewayResolveCache drops the cached resolve contexts of the user's keys in orgId after a committed role change */
+/** evictUserGatewayResolveCache drops the cached resolve contexts of the users' keys in orgId after a committed role change */
 export async function evictUserGatewayResolveCache(
   prisma: Prisma.TransactionClient,
-  p: { orgId: string; userId: string },
+  p: { orgId: string; userIds: string[] },
 ): Promise<void> {
+  if (p.userIds.length === 0) return;
   const keys = await prisma.apiKey.findMany({
-    where: { orgId: p.orgId, userId: p.userId },
+    where: { orgId: p.orgId, userId: { in: p.userIds } },
     select: { fastHashedSecretKey: true },
   });
   const hashes = keys.flatMap(
