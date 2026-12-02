@@ -6,6 +6,7 @@ import {
 } from "@langfuse/shared";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import {
+  getGatewayApiKeysLastUsedAtFromEvents,
   invalidateCachedApiKeys,
   withTransaction,
 } from "@langfuse/shared/src/server";
@@ -13,7 +14,6 @@ import {
   createApiKey,
   deleteApiKey,
 } from "@langfuse/shared/src/server/auth/apiKeys";
-import { getGatewayApiKeysLastUsedAtFromEvents } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
   type OrganizationScope,
