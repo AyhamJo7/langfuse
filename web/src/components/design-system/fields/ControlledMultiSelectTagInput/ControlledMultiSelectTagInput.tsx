@@ -5,7 +5,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
 import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
