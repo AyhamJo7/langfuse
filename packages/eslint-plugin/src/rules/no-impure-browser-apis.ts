@@ -188,6 +188,11 @@ export default createRule({
           checkDestructuring(node.left, node.right);
         }
       },
+      AssignmentExpression(node) {
+        if (node.left.type === AST_NODE_TYPES.ObjectPattern) {
+          checkDestructuring(node.left, node.right);
+        }
+      },
     };
   },
 });

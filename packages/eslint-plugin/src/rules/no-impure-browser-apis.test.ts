@@ -13,6 +13,8 @@ tester.run("no-impure-browser-apis", noImpureBrowserApis, {
     `window.addEventListener("resize", handleResize);`,
     `function read(window: { location: string }) { return window.location; }`,
     `const { activeElement } = document;`,
+    `let activeElement; ({ activeElement } = document);`,
+    `let count = 0; count = 1;`,
     `function read({ activeElement } = document) { return activeElement; }`,
     `const browser = browser; browser.location;`,
     `const { location } = props.browser;`,
@@ -20,6 +22,10 @@ tester.run("no-impure-browser-apis", noImpureBrowserApis, {
     `function read(window = props.browser) { return window.location; }`,
   ],
   invalid: [
+    {
+      code: `let cookie; ({ cookie } = document);`,
+      errors: [{ messageId: "browser" }],
+    },
     {
       code: `function readCookies({ cookie } = document) { return cookie; }`,
       errors: [{ messageId: "browser" }],
