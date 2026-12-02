@@ -226,15 +226,19 @@ export class GatewayResolveCache {
 
     try {
       const marker = JSON.stringify(apiKeyCacheInvalidated);
-      await Promise.all(
-        gatewayApiFormats.map((apiFormat) =>
-          this.redis!.set(
-            contextCacheKey(fastHashedSecretKey, apiFormat),
-            marker,
-            "EX",
-            invalidatedEntryTtlSeconds,
-          ),
+      const keys = gatewayApiFormats.map((apiFormat) =>
+        contextCacheKey(fastHashedSecretKey, apiFormat),
+      );
+      const results = await Promise.allSettled(
+        keys.map((key) =>
+          this.redis!.set(key, marker, "EX", invalidatedEntryTtlSeconds),
         ),
+      );
+      // a full Redis refuses SET but still accepts DEL
+      await Promise.all(
+        keys
+          .filter((_, index) => results[index].status === "rejected")
+          .map((key) => this.redis!.del(key)),
       );
     } catch (error) {
       logger.error("Error invalidating gateway resolve cache", error);

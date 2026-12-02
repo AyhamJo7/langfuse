@@ -65,9 +65,23 @@ export async function invalidateCachedApiKeys(
     ),
   );
   const failure = results.find((result) => result.status === "rejected");
-  if (failure) {
-    logger.error(`Failed to invalidate API keys in redis for ${identifier}`, {
+  if (!failure) return;
+
+  logger.error(
+    `Failed to mark API keys invalidated in redis for ${identifier}`,
+    {
       error: failure.reason,
+    },
+  );
+  // a full Redis refuses SET but still accepts DEL
+  const unmarkedKeys = keysToInvalidate.filter(
+    (_, index) => results[index].status === "rejected",
+  );
+  try {
+    await safeMultiDel(redisClient, unmarkedKeys);
+  } catch (error) {
+    logger.error(`Failed to invalidate API keys in redis for ${identifier}`, {
+      error,
     });
   }
 }
